@@ -6,6 +6,8 @@ namespace adjuster
 priv const MAX_REMEMBERED: u64 = 64
 /// How far the pointer moves with the button down before it counts as a drag, in points.
 priv const DRAG_START: f64 = 8.0
+/// A window that has not moved by the time the pointer has gone this far is not being dragged.
+priv const GIVE_UP: f64 = 100.0
 
 @derive(Copy)
 pub struct Remembered { win: Obj, placed: Placed }
@@ -14,8 +16,27 @@ pub struct Remembered { win: Obj, placed: Placed }
 pub enum Drag {
     Idle,
     Pressed { x: f64, y: f64 },
-    /// `win` (+1) was at `start` when the drag began; `zone` is the action under the pointer.
-    Dragging { win: Obj, start: Rect, zone: Option<u64> },
+    Dragging(Grab),
+}
+
+/// A window being dragged.
+@derive(Copy)
+pub struct Grab {
+    /// Held (+1).
+    win: Obj
+    /// Where the button went down.
+    x: f64
+    y: f64
+    /// The window when the drag was noticed, at the size it should keep.
+    start: Rect
+    /// The frame Restore should bring back if the drag ends in a snap.
+    before: Rect
+    /// Where Adjuster had put the window, while its old size is still to be brought back.
+    placed: Option<Placed>
+    /// The old size has been brought back.
+    freed: bool
+    /// The action under the pointer.
+    zone: Option<u64>
 }
 
 pub struct App {
@@ -55,8 +76,9 @@ pub fn App.remember(mut a: App, win: Obj, placed: Placed) needs { Cf } {
     a.windows.push(Remembered { win: kept.win, placed })
 }
 
-/// Run `action` on `win`. `false` when there is nothing to do.
-pub fn App.place(mut a: App, owner: Option<Obj>, win: Obj, action: u64, fresh: bool) -> bool needs { Mac } {
+/// Run `action` on `win`. `false` when there is nothing to do. After a drag, `before` is the frame
+/// Restore should bring back.
+pub fn App.place(mut a: App, owner: Option<Obj>, win: Obj, action: u64, before: Option<Rect>) -> bool needs { Mac } {
     let .Some(was) = window_frame(win, a.names) else { return false }
     let screens = displays()
     if screens.is_empty() { return false }
@@ -66,7 +88,7 @@ pub fn App.place(mut a: App, owner: Option<Obj>, win: Obj, action: u64, fresh: b
         .Some(i) => .Some(a.windows[i].placed)
         .None => .None
     }
-    let step = if fresh { 0 } else { next_step(last, action, was, a.config.cycle) }
+    let step = if before is .Some(_) { 0 } else { next_step(last, action, was, a.config.cycle) }
     let op = ACTIONS[action].op
     let goal = match op {
         .Restore => {
@@ -84,7 +106,7 @@ pub fn App.place(mut a: App, owner: Option<Obj>, win: Obj, action: u64, fresh: b
         .None => set_window_frame(win, was, goal, a.names)
     }
     let actual = window_frame(win, a.names) ?? goal
-    a.remember(win, Placed { original: original_of(last, was), goal, actual, action, step })
+    a.remember(win, Placed { original: before ?? original_of(last, was), goal, actual, action, step })
     true
 }
 
@@ -96,7 +118,7 @@ pub fn App.run(mut a: App, action: u64) needs { Mac } {
         defer Cf.release(owner)
         let _ = Ax.set_timeout(owner, AX_TIMEOUT)
         if ax_copy(owner, a.names.focused) is .Some(win) {
-            done = a.place(.Some(owner), win, action, false)
+            done = a.place(.Some(owner), win, action, .None)
             Cf.release(win)
         }
     }
@@ -158,11 +180,11 @@ priv fn load_settings(path: str) -> str needs { std.sys.Fs } {
 }
 
 // Dragging. A press costs nothing, a drag costs one window lookup, and after that a move away from
-// the edges is a few comparisons.
+// the edges is a few comparisons. A placed window is also read until it is seen to move.
 
 pub fn App.mouse_down(mut a: App, x: f64, y: f64) needs { Mac } {
     a.end_drag()
-    if a.config.snap { a.drag = .Pressed { x, y } }
+    if a.config.snap || a.config.unsnap { a.drag = .Pressed { x, y } }
 }
 
 pub fn App.mouse_dragged(mut a: App, x: f64, y: f64) needs { Mac } {
@@ -178,41 +200,80 @@ pub fn App.mouse_dragged(mut a: App, x: f64, y: f64) needs { Mac } {
                 return
             }
             a.screens = displays()
-            a.drag = .Dragging { win, start, zone: .None }
-        }
-        .Dragging { win, start, zone } => {
-            let next: Option<u64> = .None
-            let area = start
-            for d in a.screens {
-                if d.full.contains(x, y) {
-                    next = snap_action(x, y, d.full)
-                    area = d.usable
+            let g = Grab { win, x: px, y: py, start, before: start, placed: .None, freed: false, zone: .None }
+            if a.recall(win) is .Some(i) {
+                let p = a.windows[i].placed
+                if p.held_before(start, x - px, y - py) {
+                    g.before = p.original
+                    if a.config.unsnap && p.frees_size() { g.placed = .Some(p) }
                 }
             }
-            if next == zone { return }
-            if next is .Some(i) {
-                // Only a window that moved without resizing is being dragged by its title bar.
-                let .Some(now) = window_frame(win, a.names) else { return }
-                if now.near(start, 1.0) || (now.w - start.w).abs() > 1.0 || (now.h - start.h).abs() > 1.0 { return }
-                a.show_footprint(ACTIONS[i].op.target(now, area, a.config.gap, 0) ?? now)
-            } else { a.hide_footprint() }
-            a.drag = .Dragging { win, start, zone: next }
+            a.drag = .Dragging(g)
+        }
+        .Dragging(held) => {
+            let g = held
+            if g.placed is .Some(p) { a.free_size(mut g, p, x, y) }
+            if a.config.snap { a.aim(mut g, x, y) }
+            a.drag = .Dragging(g)
         }
     }
 }
 
+/// Bring back the size a placed window had, once it is seen to move with the pointer.
+priv fn App.free_size(a: App, mut g: Grab, p: Placed, x: f64, y: f64) needs { Mac } {
+    let .Some(now) = window_frame(g.win, a.names) else { return }
+    if !now.same_size(g.start) {
+        // Dragged by an edge: the user is choosing a size.
+        g.placed = .None
+    } else if !p.holds(now) {
+        set_window_frame(g.win, now, freed(now, p.original, x), a.names)
+        let after = window_frame(g.win, a.names) ?? now
+        g.start = Rect { w: after.w, h: after.h, ..g.start }
+        g.placed = .None
+        g.freed = true
+    } else if (x - g.x).abs() > GIVE_UP || (y - g.y).abs() > GIVE_UP {
+        // Selecting text, say. Stop asking.
+        g.placed = .None
+    }
+}
+
+/// Track the snap zone under the pointer and show where the window would land.
+priv fn App.aim(mut a: App, mut g: Grab, x: f64, y: f64) needs { Mac } {
+    let next: Option<u64> = .None
+    let area = g.start
+    for d in a.screens {
+        if d.full.contains(x, y) {
+            next = snap_action(x, y, d.full)
+            area = d.usable
+        }
+    }
+    if next == g.zone { return }
+    if next is .Some(i) {
+        // Only a window that moved without resizing is being dragged by its title bar.
+        let .Some(now) = window_frame(g.win, a.names) else { return }
+        if now.near(g.start, 1.0) || !now.same_size(g.start) { return }
+        a.show_footprint(ACTIONS[i].op.target(now, area, a.config.gap, 0) ?? now)
+    } else { a.hide_footprint() }
+    g.zone = next
+}
+
 pub fn App.mouse_up(mut a: App) needs { Mac } {
-    if a.drag is .Dragging { win, zone: .Some(i), .. } {
-        a.hide_footprint()
-        let _ = a.place(.None, win, i, true)
+    if a.drag is .Dragging(g) {
+        if g.zone is .Some(i) {
+            a.hide_footprint()
+            let _ = a.place(.None, g.win, i, .Some(g.before))
+        } else if g.freed && window_frame(g.win, a.names) is .Some(now) {
+            // macOS may have cut the size to what fitted where the drag began.
+            set_window_frame(g.win, now, Rect { w: g.before.w, h: g.before.h, ..now }, a.names)
+        }
     }
     a.end_drag()
 }
 
 pub fn App.end_drag(mut a: App) needs { Mac } {
-    if a.drag is .Dragging { win, zone, .. } {
-        if zone is .Some(_) { a.hide_footprint() }
-        Cf.release(win)
+    if a.drag is .Dragging(g) {
+        if g.zone is .Some(_) { a.hide_footprint() }
+        Cf.release(g.win)
     }
     a.drag = .Idle
 }

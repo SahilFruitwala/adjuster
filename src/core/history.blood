@@ -3,6 +3,8 @@ namespace adjuster
 
 /// Apps round the frames they are given; terminals snap to whole characters.
 const SLACK: f64 = 2.0
+/// Title bar kept to the right of the pointer when a dragged window shrinks.
+const GRIP: f64 = 20.0
 
 @derive(Copy)
 pub struct Placed {
@@ -17,6 +19,26 @@ pub struct Placed {
 
 /// `win` is still where it was put. An app may report its old frame for a moment, so either counts.
 pub fn Placed.holds(p: Placed, win: Rect) -> bool { win.near(p.actual, SLACK) || win.near(p.goal, SLACK) }
+
+/// `win`, seen once the pointer has gone (`dx`, `dy`) since the press, was where it was put when the
+/// button went down. The window follows the pointer, late, so it can be anywhere along the way.
+pub fn Placed.held_before(p: Placed, win: Rect, dx: f64, dy: f64) -> bool {
+    let a = p.actual
+    (win.w - a.w).abs() <= SLACK && (win.h - a.h).abs() <= SLACK && (win.x - a.x).abs() <= dx.abs() + SLACK && (win.y - a.y).abs() <= dy.abs() + SLACK
+}
+
+/// Dragging the window away should bring its old size back. A size chosen with Larger or Smaller is
+/// the user's own, so it stays.
+pub fn Placed.frees_size(p: Placed) -> bool {
+    !(ACTIONS[p.action].op is .Resize(_)) && ((p.actual.w - p.original.w).abs() > SLACK || (p.actual.h - p.original.h).abs() > SLACK)
+}
+
+/// `win` at the size of `old`, with the title bar still under a pointer at `x`: in place when the
+/// new width reaches the pointer, else centered on it.
+pub fn freed(win: Rect, old: Rect, x: f64) -> Rect {
+    let reaches = x >= win.x && x <= win.x + old.w - GRIP
+    Rect { x: if reaches { win.x } else { (x - old.w / 2.0).round() }, y: win.y, w: old.w, h: old.h }
+}
 
 /// The repeat count for pressing `action` on a window now at `win`.
 pub fn next_step(last: Option<Placed>, action: u64, win: Rect, cycle: bool) -> u64 {

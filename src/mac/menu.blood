@@ -11,6 +11,7 @@ priv const TAG_LOGIN: u64 = 1005
 priv const TAG_QUIT: u64 = 1006
 priv const TAG_ACCESS: u64 = 1007
 priv const TAG_PROBLEMS: u64 = 1008
+priv const TAG_UNSNAP: u64 = 1009
 /// Plus the gap in points.
 priv const TAG_GAP: u64 = 2000
 
@@ -75,6 +76,7 @@ pub fn App.fill_menu(a: App, menu: Obj) needs { Mac } {
     let gaps = b.nest(menu, "Gap")
     for g in GAPS { b.add(gaps, if g == 0 { "None" } else { "$g pt" }, TAG_GAP + g, a.config.gap == g.to_f64(), .None) }
     b.add(menu, "Snap by Dragging", TAG_SNAP, a.config.snap, .None)
+    b.add(menu, "Restore Size When Dragged Away", TAG_UNSNAP, a.config.unsnap, .None)
     b.add(menu, "Repeat to Change Size", TAG_CYCLE, a.config.cycle, .None)
     if frontmost() is .Some(front) {
         let bundle = read_text(Kit.bundle_id(front))
@@ -96,6 +98,8 @@ pub fn App.pick(mut a: App, tag: u64) needs { Mac, std.sys.Fs } {
         a.adopt(with_setting(a.settings, "gap", "${tag - TAG_GAP}"), true)
     } else if tag == TAG_SNAP {
         a.adopt(with_setting(a.settings, "snap", if a.config.snap { "off" } else { "on" }), true)
+    } else if tag == TAG_UNSNAP {
+        a.adopt(with_setting(a.settings, "unsnap", if a.config.unsnap { "off" } else { "on" }), true)
     } else if tag == TAG_CYCLE {
         a.adopt(with_setting(a.settings, "cycle", if a.config.cycle { "off" } else { "on" }), true)
     } else if tag == TAG_IGNORE {

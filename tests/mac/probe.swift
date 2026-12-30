@@ -70,6 +70,12 @@ func mainWindow(_ owner: String) -> AXUIElement? {
     guard AXUIElementCopyAttributeValue(el, kAXMainWindowAttribute as CFString, &win) == .success, let win else { return nil }
     return (win as! AXUIElement)
 }
+func position(_ win: AXUIElement) -> CGPoint {
+    var v: CFTypeRef?
+    var p = CGPoint.zero
+    if AXUIElementCopyAttributeValue(win, kAXPositionAttribute as CFString, &v) == .success { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
+    return p
+}
 func move(_ win: AXUIElement, _ to: CGPoint) {
     var p = to
     AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
@@ -122,8 +128,11 @@ case "drag": // drag OWNER X Y SHOT: by the title bar
     for i in 1...40 {
         let t = Double(i) / 40
         let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
-        move(win, CGPoint(x: b.minX + p.x - from.x, y: max(25, b.minY + p.y - from.y)))
+        // Relative to where it is now, as macOS does, so a move by the app under test sticks.
+        let now = position(win)
+        move(win, CGPoint(x: now.x + p.x - pointer.x, y: max(25, now.y + p.y - pointer.y)))
         mouse(.leftMouseDragged, p)
+        usleep(20_000)
     }
     usleep(400_000)
     mouse(.leftMouseDragged, to)

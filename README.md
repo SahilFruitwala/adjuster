@@ -33,11 +33,11 @@ macOS asks for Accessibility access the first time. Adjuster starts working once
 
 The menu has 43 actions in all, including fourths and sixths. Any of them can have a shortcut, and each has a URL: `open -g adjuster://top-left-sixth`.
 
-**Dragging:** the sides give halves, corners give quarters, the top maximizes and the bottom gives thirds.
+**Dragging:** the sides give halves, corners give quarters, the top maximizes and the bottom gives thirds. Drag a placed window away and it gets its old size back.
 
 ## Settings
 
-The menu covers gaps, dragging, repeat sizes, ignored apps and opening at login. Shortcuts are set in `~/Library/Application Support/Adjuster/settings.txt`; choose **Edit Settings File…**, then **Reload Settings**:
+The menu covers gaps, dragging, restoring sizes, repeat sizes, ignored apps and opening at login. Shortcuts are set in `~/Library/Application Support/Adjuster/settings.txt`; choose **Edit Settings File…**, then **Reload Settings**:
 
 ```
 gap = 8

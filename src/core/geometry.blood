@@ -52,6 +52,8 @@ pub fn Rect.near(a: Rect, b: Rect, slack: f64) -> bool {
     (a.x - b.x).abs() <= slack && (a.y - b.y).abs() <= slack && (a.w - b.w).abs() <= slack && (a.h - b.h).abs() <= slack
 }
 
+pub fn Rect.same_size(a: Rect, b: Rect) -> bool { (a.w - b.w).abs() <= 1.0 && (a.h - b.h).abs() <= 1.0 }
+
 pub fn Rect.overlap(a: Rect, b: Rect) -> f64 {
     let w = lesser(a.right(), b.right()) - greater(a.x, b.x)
     let h = lesser(a.bottom(), b.bottom()) - greater(a.y, b.y)

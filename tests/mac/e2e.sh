@@ -33,12 +33,13 @@ echo "usable display: $SX,$SY,$SW,$SH"
 echo "hello" > "$OUT/note.txt"
 
 reset_window() { echo "  window at $("$PROBE" reset TextEdit 200 150 600 400)"; }
-# Within 2 points on every side.
-check() { # name got x y w h
+# Within 2 points on every side, or SLACK for the position.
+check() { # name got x y w h [slack]
   IFS=, read -r a b c d <<< "$2"
   local ok=1 i=0; local want=("$3" "$4" "$5" "$6")
+  local slack=("${7:-2}" "${7:-2}" 2 2)
   for v in "$a" "$b" "$c" "$d"; do
-    if ! [[ "$v" =~ ^-?[0-9]+$ ]] || (( v - want[i] > 2 || want[i] - v > 2 )); then ok=0; fi
+    if ! [[ "$v" =~ ^-?[0-9]+$ ]] || (( v - want[i] > slack[i] || want[i] - v > slack[i] )); then ok=0; fi
     i=$((i+1))
   done
   if [ $ok = 1 ]; then echo "  pass  $1"; else echo "  FAIL  $1: got $2, want $3,$4,$5,$6"; [ "$STRICT" = 1 ] && FAIL=1; fi
@@ -57,8 +58,18 @@ behavior() {
   check "maximize"             "$("$PROBE" press TextEdit 36)" "$SX" "$SY" "$SW" "$SH"
   reset_window
   check "drag to left edge"    "$("$PROBE" drag TextEdit 1 $((SY+half2)) "$OUT/$1-drag.png")" "$SX" "$SY" "$h" "$SH"
+  # The probe moves in big steps, so where the drag began is only known to within one.
+  check "restore after that"   "$("$PROBE" press TextEdit 51)" 200 150 600 400 25
   reset_window
   check "drag to top edge"     "$("$PROBE" drag TextEdit $((SX+h)) 1 "$OUT/$1-drag2.png")" "$SX" "$SY" "$SW" "$SH"
+  # Old size comes back. A half is narrower than the window was, so its left edge stays put...
+  reset_window; "$PROBE" press TextEdit 123 >/dev/null
+  check "drag a half away"      "$("$PROBE" drag TextEdit 600 300 "$OUT/$1-away.png")" $((600-h+60)) 288 600 400 25
+  # ...and a maximized one is wider, so it moves under the pointer. How far is
+  # each app's own choice; Rectangle only has to keep it there.
+  reset_window; "$PROBE" press TextEdit 36 >/dev/null
+  check "drag a full one away"  "$("$PROBE" drag TextEdit 500 300 "$OUT/$1-away2.png")" 200 288 600 400 $([ "$STRICT" = 1 ] && echo 25 || echo 290)
+  check "restore after that"    "$("$PROBE" press TextEdit 51)" 200 150 600 400
 }
 
 cpu_ms() { ps -o cputime= -p "$1" | awk -F'[:.]' '{print (($1*60)+$2)*1000+$3*10}'; }

@@ -8,6 +8,8 @@ pub struct Config {
     pub gap: f64
     /// Drag a window to a display edge to place it.
     pub snap: bool
+    /// Give a placed window its old size back when it is dragged away.
+    pub unsnap: bool
     /// Repeating a shortcut steps through sizes.
     pub cycle: bool
     /// Bundle ids that keep their own shortcuts.
@@ -25,6 +27,8 @@ pub const DEFAULT_CONFIG: str = """
 gap = 0
 # Drag a window to a display edge to place it.
 snap = on
+# Give a placed window its old size back when it is dragged away.
+unsnap = on
 # Press a shortcut again to step through sizes.
 cycle = on
 
@@ -38,7 +42,7 @@ cycle = on
 """
 
 pub fn Config.default() -> Config {
-    Config { gap: 0.0, snap: true, cycle: true, ignored: [], chords: [parse_chord(a.keys) for a in ACTIONS], problems: [] }
+    Config { gap: 0.0, snap: true, unsnap: true, cycle: true, ignored: [], chords: [parse_chord(a.keys) for a in ACTIONS], problems: [] }
 }
 
 priv fn parse_switch(v: str) -> Option<bool> {
@@ -53,9 +57,9 @@ priv fn Config.apply(mut c: Config, key: str, value: str) -> bool {
         c.gap = n.to_f64()
         return true
     }
-    if key == "snap" || key == "cycle" {
+    if key == "snap" || key == "unsnap" || key == "cycle" {
         let .Some(on) = parse_switch(value) else { return false }
-        if key == "snap" { c.snap = on } else { c.cycle = on }
+        if key == "snap" { c.snap = on } else if key == "unsnap" { c.unsnap = on } else { c.cycle = on }
         return true
     }
     if key == "ignore" {
