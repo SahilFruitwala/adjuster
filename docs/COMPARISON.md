@@ -10,9 +10,9 @@ Both apps ran one after the other on the same GitHub Actions Mac (macOS 15, Appl
 |---|---|---|
 | Shortcut checks passed | 8 of 8 | 8 of 8 |
 | Drag and restore checks passed | 6 of 6 | 6 of 6 |
-| App size on disk | 352 KB | 11,260 KB |
-| Memory footprint | 8.8–9.0 MB | about 10 MB |
-| Resident memory | 22–25 MB | 46–49 MB |
+| App size on disk | 368 KB | 11,260 KB |
+| Memory footprint | 8.8–9.0 MB, 18 MB once the shortcuts window has been opened | about 10 MB, settings window not opened |
+| Resident memory | 22–25 MB | 45–49 MB |
 | Shortcut to window moving, median | 2.9–6.7 ms | 6.1–9.2 ms |
 | Shortcut to window moving, 90th percentile | 7.3–9.7 ms | 10.4–15.2 ms |
 | Processor time, 15 s idle | 0–10 ms | 0–10 ms |
@@ -20,9 +20,9 @@ Both apps ran one after the other on the same GitHub Actions Mac (macOS 15, Appl
 
 How to read these:
 
-- The checks are from the latest run. The ranges cover five runs, with 30 key presses per app in each. Adjuster was faster in every run, by 0.4 to 3.2 ms at the median, which nobody would feel.
+- The checks are from the latest run. The ranges cover six runs, with 30 key presses per app in each. Adjuster was faster in every run, by 0.4 to 3.2 ms at the median, which nobody would feel.
 - Resident memory includes system code shared with other apps. The footprint is the fairer figure, and there the two are close.
-- Adjuster's dragging figure covers the last three runs. In the first two a bug kept it from receiving mouse events, so those are left out. The dragging is over the desktop, with no window being moved.
+- Adjuster's dragging figure covers the last four runs. In the first two a bug kept it from receiving mouse events, so those are left out. The dragging is over the desktop, with no window being moved.
 - Processor time is counted in steps of 10 ms.
 - CI Macs don't turn simulated mouse events into a real window drag, so the test moves the window along with the pointer. A drag by hand, several displays and apps other than TextEdit have not been tested.
 
@@ -79,7 +79,8 @@ Rectangle's column comes from reading its 2.0.7 source and documentation, not fr
 
 | | Adjuster | Rectangle |
 |---|---|---|
-| Change shortcuts | text file | recorded in a settings window |
+| Change shortcuts | recorded in a window, or text file | recorded in a settings window |
+| Change everything else | menu and text file | settings window |
 | Mouse button shortcuts | no | yes |
 | Double-click a title bar, or use the green button, to maximize | no | yes |
 | Gap between windows | yes | yes |
@@ -99,7 +100,7 @@ Rectangle's column comes from reading its 2.0.7 source and documentation, not fr
 | | Adjuster | Rectangle 2.0.7 |
 |---|---|---|
 | Language | Blood 0.0.28 | Swift |
-| App code, without tests | about 1,500 lines | about 34,900 lines |
+| App code, without tests | about 1,900 lines | about 34,900 lines |
 | Third-party libraries | none | MASShortcut, Sparkle |
 
 The line counts reflect the feature gap as much as the language.

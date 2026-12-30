@@ -107,7 +107,8 @@ priv fn App.make_shortcuts(a: App) -> ShortcutWindow needs { Mac, std.Unsafe } {
     Cf.release(scroll)
     Cf.release(view)
 
-    let status = label(HINT, CRect { x: 20.0, y: 10.0, w: 280.0, h: 32.0 })
+    let status = with_text(HINT) { t => Kit.wrapping_label(Kit.field_class(), t) }
+    Kit.place(status, CRect { x: 20.0, y: 8.0, w: 280.0, h: 32.0 })
     Kit.set_resizing(status, KEEP_AT_BOTTOM)
     Kit.add_view(content, status)
     let reset = with_text("Restore Defaults…") { t => Kit.text_button(Kit.button_class(), t, a.target, pick) }
@@ -169,7 +170,7 @@ pub fn App.set_shortcut(mut a: App, action: u64, chord: Option<Chord>) needs { M
     }
     a.recording = .None
     let saved = a.adopt(with_shortcut(load_settings(a.path), action, chord), true)
-    a.say(if !saved { "The settings file could not be saved." } else if taken.is_empty() { HINT } else { "$taken had that shortcut, and now has none." })
+    a.say(if !saved { "The settings file could not be saved." } else if taken.is_empty() { HINT } else { "Taken from $taken." })
 }
 
 /// A key press in the window. `false` when it is not for the recorder.

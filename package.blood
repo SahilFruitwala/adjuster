@@ -170,6 +170,7 @@ Package {
             "unregisterAndReturnError:",
             "visibleFrame",
             "window",
+            "wrappingLabelWithString:",
         ]
         macos: Link { frameworks: ["AppKit", "ApplicationServices", "Carbon", "ServiceManagement"] }
     }

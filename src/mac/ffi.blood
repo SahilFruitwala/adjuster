@@ -197,6 +197,7 @@ pub extern service Kit {
     @objc("setHasVerticalScroller:") fn set_scroller(scroll: Obj, on: bool)
     @objc("setDrawsBackground:") fn set_draws_background(scroll: Obj, on: bool)
     @objc("labelWithString:") fn label(class: Obj, text: Obj) -> Obj
+    @objc("wrappingLabelWithString:") fn wrapping_label(class: Obj, text: Obj) -> Obj
     @objc("setStringValue:") fn set_string(field: Obj, text: Obj)
     @objc("setFont:") fn set_font(field: Obj, font: Obj)
     @objc("boldSystemFontOfSize:") fn bold_font(class: Obj, size: f64) -> Obj
