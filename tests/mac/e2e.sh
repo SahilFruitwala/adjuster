@@ -22,11 +22,7 @@ IFS=, read -r SX SY SW SH <<< "$("$PROBE" screen)"
 echo "usable display: $SX,$SY,$SW,$SH"
 echo "hello" > "$OUT/note.txt"
 
-reset_window() {
-  osascript -e 'tell application "TextEdit" to set bounds of front window to {200, 150, 800, 550}' >/dev/null 2>&1
-  osascript -e 'tell application "TextEdit" to activate' >/dev/null 2>&1
-  sleep 1
-}
+reset_window() { echo "  window at $("$PROBE" reset TextEdit 200 150 600 400)"; }
 # Within 2 points on every side.
 check() { # name got x y w h
   IFS=, read -r a b c d <<< "$2"

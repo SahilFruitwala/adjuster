@@ -53,6 +53,18 @@ case "screen":
     print("\(Int(v.minX)),\(Int(s.frame.height - v.maxY)),\(Int(v.width)),\(Int(v.height))")
 case "frame":
     print(show(windowBounds(args[2])))
+case "reset": // reset OWNER X Y W H: bring the app forward and put its window there
+    guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == args[2] }) else { print("none"); exit(1) }
+    app.activate()
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(el, 2)
+    var win: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, kAXMainWindowAttribute as CFString, &win) == .success, let win else { print("no window"); exit(1) }
+    var p = CGPoint(x: Double(args[3])!, y: Double(args[4])!), z = CGSize(width: Double(args[5])!, height: Double(args[6])!)
+    AXUIElementSetAttributeValue(win as! AXUIElement, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
+    AXUIElementSetAttributeValue(win as! AXUIElement, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &z)!)
+    usleep(500_000)
+    print(show(windowBounds(args[2])))
 case "press": // press OWNER KEYCODE [shift|cmd]
     guard let before = windowBounds(args[2]) else { print("none"); exit(1) }
     var flags: CGEventFlags = [.maskControl, .maskAlternate]
