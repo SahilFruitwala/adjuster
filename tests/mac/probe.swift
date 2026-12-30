@@ -127,7 +127,8 @@ case "drag": // drag OWNER X Y SHOT: by the title bar
     usleep(200_000)
     for i in 1...40 {
         let t = Double(i) / 40
-        let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+        // Whole points: macOS rounds window positions, which would add up over the steps.
+        let p = CGPoint(x: (from.x + (to.x - from.x) * t).rounded(), y: (from.y + (to.y - from.y) * t).rounded())
         // Relative to where it is now, as macOS does, so a move by the app under test sticks.
         let now = position(win)
         move(win, CGPoint(x: now.x + p.x - pointer.x, y: max(25, now.y + p.y - pointer.y)))
