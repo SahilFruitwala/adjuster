@@ -101,3 +101,30 @@ test "recording a shortcut takes it from the action that had it" {
     assert with_default_shortcuts(t) == "# mine\ngap = 4\n"
     assert with_default_shortcuts(DEFAULT_CONFIG) == DEFAULT_CONFIG
 }
+
+test "Rectangle's shortcuts are imported" {
+    assert rectangle_name("maximize") == "maximize" && rectangle_name("top-left-sixth") == "topLeftSixth" && rectangle_name("top-two-thirds") == "topVerticalTwoThirds"
+    let half = find_action("left-half") ?? 0
+    let center = find_action("center") ?? 0
+    let full = find_action("maximize") ?? 0
+    let almost = find_action("almost-maximize") ?? 0
+    let third = find_action("first-third") ?? 0
+    let stored: Vec<Stored> = [.Default for _ in ACTIONS]
+    // Untouched, each of Rectangle's sets comes over whole.
+    let own = import_rectangle(stored, true, 0)
+    assert with_shortcuts("gap = 4\n", own.chords) == "gap = 4\n"
+    let old = import_rectangle(stored, false, 0)
+    assert old.count() == 16 && old.chords[third] is .None && old.chords[half] == parse_chord("opt+cmd+left")
+    // Changed, cleared, a mouse button, and keys another action has.
+    stored[center] = .Keys { code: 0, flags: 0x1c_0000 }
+    stored[full] = .Cleared
+    stored[almost] = .Keys { code: 0xffc3, flags: 0x10_0000 }
+    stored[third] = .Keys { code: 123, flags: 0xac_0000 }
+    let m = import_rectangle(stored, true, 2)
+    assert m.unusable == ["Almost Maximize"] && m.shared == ["First Third"]
+    let c = parse_config(with_shortcuts("gap = 4\nshortcut.larger = ctrl+z\n", m.chords))
+    assert c.problems.is_empty() && c.gap == 4.0
+    for i in 0..ACTIONS.len() { assert c.chords[i] == m.chords[i] }
+    assert c.chords[center] == parse_chord("ctrl+opt+cmd+a") && c.chords[full] is .None && c.chords[half] == parse_chord("ctrl+opt+left")
+    assert m.summary().contains("only Rectangle has the action: 2.")
+}

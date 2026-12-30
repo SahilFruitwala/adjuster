@@ -1,0 +1,116 @@
+/// Rectangle's shortcuts, worked out from the settings it stores.
+namespace adjuster
+
+/// What Rectangle has stored for one action.
+@derive(Copy, Eq, Show)
+pub enum Stored {
+    /// Nothing, so it uses its default.
+    Default,
+    Cleared,
+    /// A virtual key code and `NSEventModifierFlags`.
+    Keys { code: i64, flags: i64 },
+}
+
+/// Shortcuts ready to use here, and what had to be left out.
+pub struct Imported {
+    /// One slot per row of `ACTIONS`.
+    pub chords: Vec<Option<Chord>>
+    /// Titles of the actions whose keys can't be used: mouse buttons, unnamed keys, no modifier.
+    pub unusable: Vec<str>
+    /// Titles of the actions whose keys went to an earlier one. Rectangle cycles through them.
+    pub shared: Vec<str>
+    /// Shortcuts for actions that only Rectangle has.
+    pub foreign: u64
+}
+
+/// Rectangle's name for an action: `top-left-sixth` is `topLeftSixth`, with two exceptions.
+pub fn rectangle_name(id: str) -> str {
+    if id == "top-two-thirds" { return "topVerticalTwoThirds" }
+    if id == "bottom-two-thirds" { return "bottomVerticalTwoThirds" }
+    let out = ""
+    for part in id.split("-") {
+        if out.is_empty() { out.push(part) } else {
+            out.push(std.text.ascii_upper_str(part[..1].clone()))
+            out.push(part[1..])
+        }
+    }
+    out
+}
+
+/// The defaults Rectangle took over from Spectacle, used unless its own set was chosen.
+priv const SPECTACLE: [(str, str); 16] = [
+    ("left-half", "opt+cmd+left"), ("right-half", "opt+cmd+right"), ("top-half", "opt+cmd+up"), ("bottom-half", "opt+cmd+down"),
+    ("top-left", "ctrl+cmd+left"), ("top-right", "ctrl+cmd+right"), ("bottom-left", "ctrl+shift+cmd+left"), ("bottom-right", "ctrl+shift+cmd+right"),
+    ("maximize", "opt+cmd+f"), ("maximize-height", "ctrl+opt+shift+up"), ("center", "opt+cmd+c"), ("restore", "ctrl+opt+delete"),
+    ("larger", "ctrl+opt+shift+right"), ("smaller", "ctrl+opt+shift+left"),
+    ("next-display", "ctrl+opt+cmd+right"), ("previous-display", "ctrl+opt+cmd+left"),
+]
+
+/// Rectangle's default for `action`. Its own set, the one it recommends, is also Adjuster's.
+priv fn rectangle_default(action: u64, recommended: bool) -> Option<Chord> {
+    if recommended { return parse_chord(ACTIONS[action].keys) }
+    for s in SPECTACLE {
+        if s.0 == ACTIONS[action].id { return parse_chord(s.1) }
+    }
+    .None
+}
+
+/// `stored` has one entry per row of `ACTIONS`.
+pub fn import_rectangle(stored: [Stored], recommended: bool, foreign: u64) -> Imported {
+    let out = Imported { chords: [], unusable: [], shared: [], foreign }
+    for i in 0..ACTIONS.len() {
+        let chord: Option<Chord> = match stored[i] {
+            .Default => rectangle_default(i, recommended)
+            .Cleared => .None
+            .Keys { code, flags } => {
+                let c = if code < 0 || code > 0xffff { Chord { key: 0xffff } } else { chord_of(code.to_u16(), flags.to_u64()) }
+                if c.has_modifier() && c.text() is .Some(_) { .Some(c) } else {
+                    out.unusable.push(ACTIONS[i].title.clone())
+                    .None
+                }
+            }
+        }
+        if chord is .Some(_) {
+            for j in 0..i {
+                if out.chords[j] == chord {
+                    out.shared.push(ACTIONS[i].title.clone())
+                    chord = .None
+                    break
+                }
+            }
+        }
+        out.chords.push(chord)
+    }
+    out
+}
+
+pub fn Imported.count(m: Imported) -> u64 {
+    let n: u64 = 0
+    for c in m.chords {
+        if c is .Some(_) { n += 1 }
+    }
+    n
+}
+
+/// What importing will do, for the question before it.
+pub fn Imported.summary(m: Imported) -> str {
+    let out = "All shortcuts in Adjuster will be replaced with the ${m.count()} from Rectangle. Rectangle keeps its own."
+    if !m.unusable.is_empty() { out.push("\n\nLeft out, because Adjuster can't use the keys: ${std.text.join(m.unusable, ", ")}.") }
+    if !m.shared.is_empty() { out.push("\n\nLeft out, because another action has the same keys: ${std.text.join(m.shared, ", ")}.") }
+    if m.foreign > 0 { out.push("\n\nLeft out, because only Rectangle has the action: ${m.foreign}.") }
+    out
+}
+
+/// `text` with exactly these shortcuts. Ones that match the defaults need no line.
+pub fn with_shortcuts(text: str, chords: [Option<Chord>]) -> str {
+    let out = with_default_shortcuts(text)
+    for i in 0..ACTIONS.len() {
+        if chords[i] == parse_chord(ACTIONS[i].keys) { continue }
+        let value = match chords[i] {
+            .Some(c) => c.text() ?? "none"
+            .None => "none"
+        }
+        out = with_setting(out, "shortcut.${ACTIONS[i].id}", value)
+    }
+    out
+}

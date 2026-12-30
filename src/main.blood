@@ -50,6 +50,18 @@ pub fn on_mouse(proxy: u64, kind: u32, event: Option<Obj>, ctx: Option<std.ffi.P
 
 priv fn state_of(target: Obj) -> u64 needs { ObjcRt, std.Unsafe } { ObjcRt.extra_bytes(target).read() }
 
+/// Ask first, then replace the shortcuts.
+priv fn import_from_rectangle(state: u64) needs { Mac, std.sys.Fs } {
+    let .Some(found) = read_rectangle() else {
+        alert("No Rectangle settings were found", "Rectangle has not been used on this Mac account.")
+        return
+    }
+    let both = if rectangle_is_open() { "\n\nRectangle is open. Quit it afterwards, or both apps will answer the same keys." } else { "" }
+    if confirm("Use your shortcuts from Rectangle?", "${found.summary()}$both", "Import") {
+        let _ = std.hot.try_with_box_mut<App, ()>(state) { a => a.import(found) }
+    }
+}
+
 @c_fn("adjuster_menu_pick")
 pub fn on_menu_pick(this: Obj, cmd: Sel, item: Obj) {
     provide { std.Unsafe, Mac, std.sys.Host } {
@@ -63,6 +75,8 @@ pub fn on_menu_pick(this: Obj, cmd: Sel, item: Obj) {
             alert("Some settings were skipped", found ?? "")
         } else if tag == TAG_DEFAULTS && !confirm("Restore the default shortcuts?", "The shortcuts you recorded will be lost. Other settings stay.", "Restore") {
             // Cancelled.
+        } else if tag == TAG_IMPORT {
+            import_from_rectangle(state)
         } else {
             let _ = std.hot.try_with_box_mut<App, ()>(state) { a => a.pick(tag) }
         }

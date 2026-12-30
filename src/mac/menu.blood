@@ -14,6 +14,7 @@ priv const TAG_PROBLEMS: u64 = 1008
 priv const TAG_UNSNAP: u64 = 1009
 priv const TAG_SHORTCUTS: u64 = 1010
 priv const TAG_DEFAULTS: u64 = 1011
+priv const TAG_IMPORT: u64 = 1012
 /// Plus the gap in points.
 priv const TAG_GAP: u64 = 2000
 /// In the shortcuts window, plus the action.

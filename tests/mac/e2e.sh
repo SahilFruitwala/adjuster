@@ -76,6 +76,32 @@ same() { # name got want
   if [ "$2" = "$3" ]; then echo "  pass  $1"; else echo "  FAIL  $1: got '$2', want '$3'"; FAIL=1; fi
 }
 
+# With the window open. Rectangle has not run yet, so its settings are made up here.
+import_rectangle() {
+  local r=com.knollsoft.Rectangle
+  defaults delete $r 2>/dev/null
+  "$PROBE" click Adjuster "Import from Rectangle…"
+  shot import-none
+  "$PROBE" click Adjuster "OK"
+  same "import without Rectangle changes nothing" "$(title 'Left Half shortcut')" "⌃⌥←"
+  defaults write $r alternateDefaultShortcuts -bool false
+  defaults write $r center -dict keyCode -float 0 modifierFlags -float 1835008
+  defaults write $r maximize -dict
+  defaults write $r almostMaximize -dict keyCode -int 65476 modifierFlags -int 1048576
+  defaults write $r topLeftNinth -dict keyCode -int 18 modifierFlags -int 1835008
+  "$PROBE" click Adjuster "Import from Rectangle…"
+  shot import
+  "$PROBE" click Adjuster "Import"
+  same "import: Rectangle's default"  "$(title 'Left Half shortcut')" "⌥⌘←"
+  same "import: a changed shortcut"   "$(title 'Center shortcut')" "⌃⌥⌘A"
+  same "import: a cleared shortcut"   "$(title 'Maximize shortcut')" "Record Shortcut"
+  same "import: a mouse button"       "$(title 'Almost Maximize shortcut')" "Record Shortcut"
+  same "import: no default there"     "$(title 'First Third shortcut')" "Record Shortcut"
+  same "Rectangle's settings are untouched" "$(defaults read $r center | tr -d ' \n')" "{keyCode=0;modifierFlags=1835008;}"
+  shot imported
+  defaults delete $r
+}
+
 # Adjuster's Keyboard Shortcuts window, worked by clicks and key presses.
 shortcut_window() {
   local file="$HOME/Library/Application Support/Adjuster/settings.txt"
@@ -107,6 +133,9 @@ shortcut_window() {
   "$PROBE" click Adjuster "Restore Defaults…"
   "$PROBE" click Adjuster "Restore"
   same "restore defaults"            "$(title 'Left Half shortcut') $(title 'Center Half shortcut') $(grep -c '^shortcut' "$file")" "⌃⌥← Record Shortcut 0"
+  import_rectangle
+  "$PROBE" click Adjuster "Restore Defaults…"
+  "$PROBE" click Adjuster "Restore"
   "$PROBE" key 13 cmd
   same "Command-W closes"            "$(title 'Left Half shortcut')" "none"
   reset_window

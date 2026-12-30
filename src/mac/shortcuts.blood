@@ -3,8 +3,8 @@ namespace adjuster
 
 priv const WIDTH: f64 = 460.0
 priv const HEIGHT: f64 = 560.0
-/// Below the list: the status line and Restore Defaults.
-priv const FOOTER: f64 = 52.0
+/// Below the list: the status line, Import and Restore Defaults.
+priv const FOOTER: f64 = 80.0
 priv const ROW: f64 = 30.0
 priv const HEADER: f64 = 38.0
 priv const TITLED_CLOSABLE_RESIZABLE: u64 = 1 | 2 | 8
@@ -108,9 +108,14 @@ priv fn App.make_shortcuts(a: App) -> ShortcutWindow needs { Mac, std.Unsafe } {
     Cf.release(view)
 
     let status = with_text(HINT) { t => Kit.wrapping_label(Kit.field_class(), t) }
-    Kit.place(status, CRect { x: 20.0, y: 8.0, w: 280.0, h: 32.0 })
+    Kit.place(status, CRect { x: 20.0, y: 40.0, w: 420.0, h: 32.0 })
     Kit.set_resizing(status, KEEP_AT_BOTTOM)
     Kit.add_view(content, status)
+    let bring = with_text("Import from Rectangle…") { t => Kit.text_button(Kit.button_class(), t, a.target, pick) }
+    Kit.place(bring, CRect { x: 14.0, y: 12.0, w: 180.0, h: 28.0 })
+    Kit.set_tag(bring, TAG_IMPORT.to_i64())
+    Kit.set_resizing(bring, KEEP_AT_BOTTOM)
+    Kit.add_view(content, bring)
     let reset = with_text("Restore Defaults…") { t => Kit.text_button(Kit.button_class(), t, a.target, pick) }
     Kit.place(reset, CRect { x: 306.0, y: 12.0, w: 140.0, h: 28.0 })
     Kit.set_tag(reset, TAG_DEFAULTS.to_i64())
@@ -171,6 +176,12 @@ pub fn App.set_shortcut(mut a: App, action: u64, chord: Option<Chord>) needs { M
     a.recording = .None
     let saved = a.adopt(with_shortcut(load_settings(a.path), action, chord), true)
     a.say(if !saved { "The settings file could not be saved." } else if taken.is_empty() { HINT } else { "Taken from $taken." })
+}
+
+/// Replace every shortcut with Rectangle's.
+pub fn App.import(mut a: App, m: Imported) needs { Mac, std.sys.Fs } {
+    let saved = a.adopt(with_shortcuts(load_settings(a.path), m.chords), true)
+    a.say(if saved { "Imported ${m.count()} shortcuts from Rectangle." } else { "The settings file could not be saved." })
 }
 
 /// A key press in the window. `false` when it is not for the recorder.

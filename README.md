@@ -39,6 +39,8 @@ The menu has 43 actions in all, including fourths and sixths. Any of them can ha
 
 The menu covers gaps, dragging, restoring sizes, repeat sizes, ignored apps and opening at login. Choose **Keyboard Shortcuts…** to change shortcuts: click one, then press the new keys. Esc cancels and Delete clears. Keys already used by another action move to the new one. `open adjuster://shortcuts` opens the same window.
 
+**Import from Rectangle…** in that window replaces all of them with the ones Rectangle uses on this Mac, including its defaults. It asks first and lists anything it has to leave out, such as mouse buttons. Quit Rectangle afterwards, or both apps will answer the same keys.
+
 Letters follow the US keyboard layout, so on another layout a shortcut can show a different letter from the one printed on the key.
 
 Everything is stored in `~/Library/Application Support/Adjuster/settings.txt`. To edit it by hand, choose **Edit Settings File…**, then **Reload Settings**:

@@ -98,6 +98,8 @@ pub extern service Kit {
     @objc_class("NSNumber") fn number_class() -> Obj
     @objc_class("NSDictionary") fn dictionary_class() -> Obj
     @objc_class("NSAlert") fn alert_class() -> Obj
+    @objc_class("NSUserDefaults") fn defaults_class() -> Obj
+    @objc_class("NSRunningApplication") fn running_class() -> Obj
     @objc_class("NSView") fn view_class() -> Obj
     @objc_class("NSScrollView") fn scroll_class() -> Obj
     @objc_class("NSTextField") fn field_class() -> Obj
@@ -173,6 +175,15 @@ pub extern service Kit {
     @objc("controlAccentColor") fn accent_color(class: Obj) -> Obj
     @objc("colorWithAlphaComponent:") fn with_alpha(color: Obj, a: f64) -> Obj
     @objc("CGColor") fn cg_color(color: Obj) -> Obj
+
+    @objc("standardUserDefaults") fn defaults(class: Obj) -> Obj
+    @objc("persistentDomainForName:") fn domain(defaults: Obj, name: Obj) -> Option<Obj>
+    @objc("objectForKey:") fn value(dictionary: Obj, key: Obj) -> Option<Obj>
+    @objc("allKeys") fn keys(dictionary: Obj) -> Obj
+    @objc("isKindOfClass:") fn is_kind(o: Obj, class: Obj) -> bool
+    @objc("respondsToSelector:") fn responds(o: Obj, what: Sel) -> bool
+    @objc("integerValue") fn integer(o: Obj) -> i64
+    @objc("runningApplicationsWithBundleIdentifier:") fn running(class: Obj, id: Obj) -> Obj
 
     @objc("setTitle:") fn set_title(o: Obj, title: Obj)
     @objc("setReleasedWhenClosed:") fn set_freed_on_close(w: Obj, on: bool)

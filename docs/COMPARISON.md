@@ -80,6 +80,7 @@ Rectangle's column comes from reading its 2.0.7 source and documentation, not fr
 | | Adjuster | Rectangle |
 |---|---|---|
 | Change shortcuts | recorded in a window, or text file | recorded in a settings window |
+| Import the other app's shortcuts | yes | no |
 | Change everything else | menu and text file | settings window |
 | Mouse button shortcuts | no | yes |
 | Double-click a title bar, or use the green button, to maximize | no | yes |

@@ -1,0 +1,50 @@
+/// Reading Rectangle's settings through macOS's preferences. Nothing there is changed.
+namespace adjuster
+
+priv const RECTANGLE: str = "com.knollsoft.Rectangle"
+/// Center Two Thirds has a default only for people who first installed a later build than this.
+priv const BUILD_BEFORE_CENTER_TWO_THIRDS: i64 = 94
+
+priv fn value(from: Obj, key: str) -> Option<Obj> needs { Kit, Cf } { with_text(key) { k => Kit.value(from, k) } }
+
+/// Preferences can hold any type, and both numbers and text can be read as a number.
+priv fn number_in(from: Obj, key: str) -> Option<i64> needs { Kit, Cf, ObjcRt } {
+    let .Some(v) = value(from, key) else { return .None }
+    if Kit.responds(v, ObjcRt.sel(std.ffi.cstr_static("integerValue"))) { .Some(Kit.integer(v)) } else { .None }
+}
+
+priv fn stored_keys(entry: Obj) -> Stored needs { Kit, Cf, ObjcRt } {
+    if number_in(entry, "keyCode") is .Some(code) && number_in(entry, "modifierFlags") is .Some(flags) { .Keys { code, flags } } else { .Cleared }
+}
+
+/// `.None` when Rectangle has never been used on this account.
+pub fn read_rectangle() -> Option<Imported> needs { Kit, Cf, ObjcRt } {
+    let all = with_text(RECTANGLE) { t => Kit.domain(Kit.defaults(Kit.defaults_class()), t) }
+    let .Some(prefs) = all else { return .None }
+    let dictionary = Kit.dictionary_class()
+    let stored: Vec<Stored> = []
+    let ours: u64 = 0
+    for a in ACTIONS {
+        let entry = value(prefs, rectangle_name(a.id))
+        let found: Stored = match entry {
+            .Some(e) => if Kit.is_kind(e, dictionary) { stored_keys(e) } else { .Default }
+            .None => .Default
+        }
+        if found is .Keys { .. } { ours += 1 }
+        stored.push(found)
+    }
+    // Every other entry shaped like a shortcut belongs to an action Adjuster lacks.
+    let shortcuts: u64 = 0
+    let keys = Kit.keys(prefs)
+    for i in 0..Kit.count(keys) {
+        if Kit.value(prefs, Kit.at(keys, i)) is .Some(e) && Kit.is_kind(e, dictionary) && stored_keys(e) is .Keys { .. } { shortcuts += 1 }
+    }
+    let recommended = (number_in(prefs, "alternateDefaultShortcuts") ?? 0) != 0
+    let two_thirds = find_action("center-two-thirds") ?? 0
+    if stored[two_thirds] is .Default && (number_in(prefs, "installVersion") ?? 0) <= BUILD_BEFORE_CENTER_TWO_THIRDS { stored[two_thirds] = .Cleared }
+    .Some(import_rectangle(stored, recommended, shortcuts - ours))
+}
+
+pub fn rectangle_is_open() -> bool needs { Kit, Cf } {
+    with_text(RECTANGLE) { t => Kit.count(Kit.running(Kit.running_class(), t)) > 0 }
+}
