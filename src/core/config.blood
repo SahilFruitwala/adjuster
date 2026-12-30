@@ -115,17 +115,44 @@ priv fn setting(line: str, key: str) -> Option<str> {
     if line[..at].trim() == key { .Some(line[at + 1..].trim()) } else { .None }
 }
 
-/// `text` with the first `key` line set to `value`, or a new line at the end.
+/// `text` with the first `key` line set to `value` and any later ones dropped, since the last would
+/// win; or a new line at the end.
 pub fn with_setting(text: str, key: str, value: str) -> str {
     let out = ""
     let done = false
     for line in text.lines() {
-        if !done && setting(line, key) is .Some(_) {
-            out.push("$key = $value\n")
+        if setting(line, key) is .Some(_) {
+            if !done { out.push("$key = $value\n") }
             done = true
         } else { out.push("$line\n") }
     }
     if !done { out.push("$key = $value\n") }
+    out
+}
+
+/// `text` with `action` on `chord`, or on nothing. Any other action that had the chord loses it.
+pub fn with_shortcut(text: str, action: u64, chord: Option<Chord>) -> str {
+    let c = parse_config(text)
+    let out = text.clone()
+    if chord is .Some(want) {
+        for i in 0..c.chords.len() {
+            if i != action && c.chords[i] == .Some(want) { out = with_setting(out, "shortcut.${ACTIONS[i].id}", "none") }
+        }
+    }
+    let value = match chord {
+        .Some(want) => want.text() ?? "none"
+        .None => "none"
+    }
+    with_setting(out, "shortcut.${ACTIONS[action].id}", value)
+}
+
+/// `text` with every shortcut back at its default.
+pub fn with_default_shortcuts(text: str) -> str {
+    let out = ""
+    for line in text.lines() {
+        let at = line.find("=") catch { NotFound {} => 0 }
+        if !line[..at].trim().starts_with("shortcut.") { out.push("$line\n") }
+    }
     out
 }
 

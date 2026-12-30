@@ -1,0 +1,193 @@
+/// The Keyboard Shortcuts window: a row per action, with a button that records new keys.
+namespace adjuster
+
+priv const WIDTH: f64 = 460.0
+priv const HEIGHT: f64 = 560.0
+/// Below the list: the status line and Restore Defaults.
+priv const FOOTER: f64 = 52.0
+priv const ROW: f64 = 30.0
+priv const HEADER: f64 = 38.0
+priv const TITLED_CLOSABLE_RESIZABLE: u64 = 1 | 2 | 8
+priv const KEEP_WIDTH_AND_HEIGHT: u64 = 2 | 16
+priv const KEEP_AT_BOTTOM: u64 = 32
+priv const IMAGE_ONLY: u64 = 1
+priv const SECTIONS: [(Section, str); 8] = [
+    (.Halves, "Halves"), (.Corners, "Corners"), (.Thirds, "Thirds"), (.Fourths, "Fourths"),
+    (.Sixths, "Sixths"), (.Size, "Size"), (.Move, "Move"), (.Display, "Display"),
+]
+
+priv const KEY_ESCAPE: u32 = 53
+priv const KEY_DELETE: u32 = 51
+priv const KEY_FORWARD_DELETE: u32 = 117
+priv const HINT: str = "Click a shortcut, then press the new keys."
+priv const HINT_RECORDING: str = "Press the new keys. Esc cancels, Delete clears."
+
+/// Kept once made, so the window reopens where it was.
+pub struct ShortcutWindow {
+    window: Obj
+    /// The list. It has the keyboard while a shortcut is recorded.
+    view: Obj
+    status: Obj
+    /// One of each per row of `ACTIONS`.
+    records: Vec<Obj>
+    clears: Vec<Obj>
+}
+
+priv fn label(words: str, frame: CRect) -> Obj needs { Kit, Cf } {
+    let l = with_text(words) { t => Kit.label(Kit.field_class(), t) }
+    Kit.place(l, frame)
+    l
+}
+
+pub fn App.open_shortcuts(mut a: App) needs { Mac, std.Unsafe } {
+    if a.shortcuts is .None { a.shortcuts = .Some(a.make_shortcuts()) }
+    a.show_shortcuts()
+    Kit.activate(Kit.shared_app(Kit.application_class()), true)
+    if a.shortcuts is .Some(s) { Kit.show_front(s.window, .None) }
+}
+
+priv fn App.make_shortcuts(a: App) -> ShortcutWindow needs { Mac, std.Unsafe } {
+    let pick = ObjcRt.sel(std.ffi.cstr_static("adjusterPick:"))
+    let w = Kit.init_window(Kit.alloc(Kit.window_class()), CRect { x: 0.0, y: 0.0, w: WIDTH, h: HEIGHT }, TITLED_CLOSABLE_RESIZABLE, 2, false)
+    // Closing hides it; the default would free it.
+    Kit.set_freed_on_close(w, false)
+    with_text("Keyboard Shortcuts") { t => Kit.set_title(w, t) }
+    Kit.set_min_size(w, Pair { a: WIDTH, b: 240.0 })
+    Kit.set_delegate(w, a.target)
+    let content = Kit.content(w)
+
+    let height = HEADER * SECTIONS.len().to_f64() + ROW * ACTIONS.len().to_f64() + 12.0
+    let view = Kit.init_frame(ObjcRt.instance(a.view_class, 8), CRect { x: 0.0, y: 0.0, w: WIDTH, h: height })
+    // The view's callbacks find the state the way the menu target's do.
+    ObjcRt.extra_bytes(view).write(ObjcRt.extra_bytes(a.target).read())
+
+    let records: Vec<Obj> = [view for _ in ACTIONS]
+    let clears: Vec<Obj> = [view for _ in ACTIONS]
+    let empty = text("")
+    let y = 0.0
+    for s in SECTIONS {
+        let head = label(s.1, CRect { x: 20.0, y: y + 14.0, w: 200.0, h: 18.0 })
+        Kit.set_font(head, Kit.bold_font(Kit.font_class(), 13.0))
+        Kit.add_view(view, head)
+        y += HEADER
+        for i in 0..ACTIONS.len() {
+            if ACTIONS[i].section != s.0 { continue }
+            let title = ACTIONS[i].title
+            Kit.add_view(view, label(title, CRect { x: 20.0, y: y + 6.0, w: 190.0, h: 18.0 }))
+            let record = Kit.text_button(Kit.button_class(), empty, a.target, pick)
+            Kit.place(record, CRect { x: 212.0, y: y + 1.0, w: 180.0, h: 28.0 })
+            Kit.set_tag(record, (TAG_RECORD + i).to_i64())
+            with_text("$title shortcut") { t => Kit.set_spoken(record, t) }
+            Kit.add_view(view, record)
+            records[i] = record
+            let clear = Kit.text_button(Kit.button_class(), empty, a.target, pick)
+            with_text("xmark.circle.fill") { name =>
+                with_text("Clear $title shortcut") { t =>
+                    if Kit.symbol(Kit.image_class(), name, t) is .Some(image) { Kit.set_image(clear, image) }
+                    Kit.set_spoken(clear, t)
+                }
+            }
+            Kit.set_image_position(clear, IMAGE_ONLY)
+            Kit.set_bordered(clear, false)
+            Kit.place(clear, CRect { x: 398.0, y: y + 3.0, w: 24.0, h: 24.0 })
+            Kit.set_tag(clear, (TAG_CLEAR + i).to_i64())
+            Kit.add_view(view, clear)
+            clears[i] = clear
+            y += ROW
+        }
+    }
+    Cf.release(empty)
+
+    let scroll = Kit.init_frame(Kit.alloc(Kit.scroll_class()), CRect { x: 0.0, y: FOOTER, w: WIDTH, h: HEIGHT - FOOTER })
+    Kit.set_scroller(scroll, true)
+    Kit.set_draws_background(scroll, false)
+    Kit.set_resizing(scroll, KEEP_WIDTH_AND_HEIGHT)
+    Kit.set_document(scroll, view)
+    Kit.add_view(content, scroll)
+    Cf.release(scroll)
+    Cf.release(view)
+
+    let status = label(HINT, CRect { x: 20.0, y: 10.0, w: 280.0, h: 32.0 })
+    Kit.set_resizing(status, KEEP_AT_BOTTOM)
+    Kit.add_view(content, status)
+    let reset = with_text("Restore Defaults…") { t => Kit.text_button(Kit.button_class(), t, a.target, pick) }
+    Kit.place(reset, CRect { x: 306.0, y: 12.0, w: 140.0, h: 28.0 })
+    Kit.set_tag(reset, TAG_DEFAULTS.to_i64())
+    Kit.set_resizing(reset, KEEP_AT_BOTTOM)
+    Kit.add_view(content, reset)
+    Kit.center_window(w)
+    ShortcutWindow { window: w, view, status, records, clears }
+}
+
+/// Bring the buttons up to date with the settings.
+pub fn App.show_shortcuts(a: App) needs { Kit, Cf } {
+    if a.shortcuts is .Some(s) {
+        for i in 0..ACTIONS.len() {
+            let words = if a.recording == .Some(i) { "Type Shortcut" } else {
+                match a.config.chords[i] {
+                    .Some(c) => c.symbols()
+                    .None => "Record Shortcut"
+                }
+            }
+            with_text(words) { t => Kit.set_title(s.records[i], t) }
+            Kit.set_hidden(s.clears[i], a.config.chords[i] is .None)
+        }
+    }
+}
+
+pub fn App.say(a: App, words: str) needs { Kit, Cf } {
+    if a.shortcuts is .Some(s) { with_text(words) { t => Kit.set_string(s.status, t) } }
+}
+
+/// A click on a shortcut: start recording it, or stop if it already was.
+pub fn App.record(mut a: App, action: u64) needs { Mac } {
+    let again = a.recording == .Some(action)
+    a.stop_recording()
+    if again { return }
+    a.recording = .Some(action)
+    // Otherwise pressing a shortcut that is in use would run it.
+    a.drop_hotkeys()
+    a.show_shortcuts()
+    a.say(HINT_RECORDING)
+    if a.shortcuts is .Some(s) { let _ = Kit.focus(s.window, .Some(s.view)) }
+}
+
+pub fn App.stop_recording(mut a: App) needs { Mac } {
+    if a.recording is .None { return }
+    a.recording = .None
+    a.sync_hotkeys()
+    a.show_shortcuts()
+    a.say(HINT)
+}
+
+pub fn App.set_shortcut(mut a: App, action: u64, chord: Option<Chord>) needs { Mac, std.sys.Fs } {
+    let taken = ""
+    if chord is .Some(_) {
+        for i in 0..ACTIONS.len() {
+            if i != action && a.config.chords[i] == chord { taken = ACTIONS[i].title.clone() }
+        }
+    }
+    a.recording = .None
+    let saved = a.adopt(with_shortcut(load_settings(a.path), action, chord), true)
+    a.say(if !saved { "The settings file could not be saved." } else if taken.is_empty() { HINT } else { "$taken had that shortcut, and now has none." })
+}
+
+/// A key press in the window. `false` when it is not for the recorder.
+pub fn App.record_key(mut a: App, c: Chord) -> bool needs { Mac, std.sys.Fs } {
+    let .Some(action) = a.recording else { return false }
+    let bare = !c.has_modifier() && !c.shift
+    if bare && c.key == KEY_ESCAPE {
+        a.stop_recording()
+    } else if bare && (c.key == KEY_DELETE || c.key == KEY_FORWARD_DELETE) {
+        a.set_shortcut(action, .None)
+    } else if !c.has_modifier() {
+        a.say("Add ⌃, ⌥ or ⌘ to the key.")
+        Events.beep()
+    } else if c.text() is .None {
+        a.say("That key can't be used in a shortcut.")
+        Events.beep()
+    } else {
+        a.set_shortcut(action, .Some(c))
+    }
+    true
+}

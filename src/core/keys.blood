@@ -12,7 +12,7 @@ priv struct Key {
     menu: str
 }
 
-priv const KEYS: [Key; 61] = [
+priv const KEYS: [Key; 72] = [
     Key { name: "left", code: 123, menu: "\u{f702}" }, Key { name: "right", code: 124, menu: "\u{f703}" },
     Key { name: "down", code: 125, menu: "\u{f701}" }, Key { name: "up", code: 126, menu: "\u{f700}" },
     Key { name: "return", code: 36, menu: "\r" }, Key { name: "delete", code: 51, menu: "\u{8}" },
@@ -44,6 +44,12 @@ priv const KEYS: [Key; 61] = [
     Key { name: "f8", code: 100, menu: "\u{f70b}" }, Key { name: "f9", code: 101, menu: "\u{f70c}" },
     Key { name: "f10", code: 109, menu: "\u{f70d}" }, Key { name: "f11", code: 103, menu: "\u{f70e}" },
     Key { name: "f12", code: 111, menu: "\u{f70f}" },
+    Key { name: "leftbracket", code: 33, menu: "[" }, Key { name: "rightbracket", code: 30, menu: "]" },
+    Key { name: "semicolon", code: 41, menu: ";" }, Key { name: "quote", code: 39, menu: "'" },
+    Key { name: "backslash", code: 42, menu: "\\" }, Key { name: "grave", code: 50, menu: "`" },
+    Key { name: "forwarddelete", code: 117, menu: "\u{f728}" }, Key { name: "home", code: 115, menu: "\u{f729}" },
+    Key { name: "end", code: 119, menu: "\u{f72b}" }, Key { name: "pageup", code: 116, menu: "\u{f72c}" },
+    Key { name: "pagedown", code: 121, menu: "\u{f72d}" },
 ]
 
 /// `.None` for an unknown name, no key, two keys, or a bare key that would swallow typing.
@@ -81,4 +87,45 @@ pub fn Chord.carbon(c: Chord) -> u32 {
 /// `NSEventModifierFlags`, for a menu item.
 pub fn Chord.cocoa(c: Chord) -> u64 {
     (if c.shift { 0x2_0000 } else { 0u64 }) | (if c.ctrl { 0x4_0000 } else { 0u64 }) | (if c.opt { 0x8_0000 } else { 0u64 }) | (if c.cmd { 0x10_0000 } else { 0u64 })
+}
+
+/// The chord of a key event: a virtual key code and `NSEventModifierFlags`.
+pub fn chord_of(code: u16, flags: u64) -> Chord {
+    Chord { key: code.to_u32(), shift: flags & 0x2_0000 != 0, ctrl: flags & 0x4_0000 != 0, opt: flags & 0x8_0000 != 0, cmd: flags & 0x10_0000 != 0 }
+}
+
+/// Without one of these a shortcut would swallow ordinary typing.
+pub fn Chord.has_modifier(c: Chord) -> bool { c.ctrl || c.opt || c.cmd }
+
+/// The settings-file text, the inverse of `parse_chord`. `.None` for a key that has no name.
+pub fn Chord.text(c: Chord) -> Option<str> {
+    for k in KEYS {
+        if k.code == c.key {
+            let mods = "${if c.ctrl { "ctrl+" } else { "" }}${if c.opt { "opt+" } else { "" }}${if c.shift { "shift+" } else { "" }}${if c.cmd { "cmd+" } else { "" }}"
+            return .Some("$mods${k.name}")
+        }
+    }
+    .None
+}
+
+/// The way macOS writes it: `⌃⌥←`.
+pub fn Chord.symbols(c: Chord) -> str {
+    let key = ""
+    for k in KEYS {
+        if k.code == c.key { key = key_symbol(k.name, k.menu) }
+    }
+    "${if c.ctrl { "⌃" } else { "" }}${if c.opt { "⌥" } else { "" }}${if c.shift { "⇧" } else { "" }}${if c.cmd { "⌘" } else { "" }}$key"
+}
+
+priv const SYMBOLS: [(str, str); 14] = [
+    ("left", "←"), ("right", "→"), ("down", "↓"), ("up", "↑"), ("return", "↩"), ("delete", "⌫"), ("space", "Space"), ("tab", "⇥"),
+    ("forwarddelete", "⌦"), ("home", "↖"), ("end", "↘"), ("pageup", "⇞"), ("pagedown", "⇟"), ("grave", "`"),
+]
+
+priv fn key_symbol(name: str, menu: str) -> str {
+    for s in SYMBOLS {
+        if s.0 == name { return s.1.clone() }
+    }
+    // Letters and function keys are shown in capitals, other keys as themselves.
+    if name.len() == 1 || name.starts_with("f") { std.text.ascii_upper_str(name) } else { menu.clone() }
 }

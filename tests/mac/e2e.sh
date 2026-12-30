@@ -72,6 +72,47 @@ behavior() {
   check "restore after that"    "$("$PROBE" press TextEdit 51)" 200 150 600 400
 }
 
+same() { # name got want
+  if [ "$2" = "$3" ]; then echo "  pass  $1"; else echo "  FAIL  $1: got '$2', want '$3'"; FAIL=1; fi
+}
+
+# Adjuster's Keyboard Shortcuts window, worked by clicks and key presses.
+shortcut_window() {
+  local file="$HOME/Library/Application Support/Adjuster/settings.txt"
+  title() { "$PROBE" title Adjuster "$1"; }
+  reset_window
+  limit 20 open adjuster://shortcuts; sleep 2
+  same "shortcuts window opens"      "$(title 'Left Half shortcut')" "⌃⌥←"
+  shot shortcuts
+  "$PROBE" click Adjuster "Center Half shortcut"
+  same "a click starts recording"    "$(title 'Center Half shortcut')" "Type Shortcut"
+  "$PROBE" key 4 shift
+  same "shift alone is refused"      "$(title 'Center Half shortcut')" "Type Shortcut"
+  shot shortcuts-recording
+  "$PROBE" key 4 ctrl opt shift
+  same "keys are recorded"           "$(title 'Center Half shortcut')" "⌃⌥⇧H"
+  same "and saved"                   "$(grep -c '^shortcut.center-half = ctrl+opt+shift+h$' "$file")" 1
+  reset_window
+  check "the new shortcut works"     "$("$PROBE" press TextEdit 4 shift)" $((SX+SW/4)) "$SY" $((SW/2)) "$SH"
+  limit 20 open adjuster://shortcuts; sleep 1
+  "$PROBE" click Adjuster "Center shortcut"
+  "$PROBE" key 123 ctrl opt
+  same "a shortcut in use can be recorded" "$(title 'Center shortcut')" "⌃⌥←"
+  same "and leaves the other action" "$(title 'Left Half shortcut')" "Record Shortcut"
+  shot shortcuts-taken
+  "$PROBE" click Adjuster "Right Half shortcut"; "$PROBE" key 53
+  same "Esc cancels"                 "$(title 'Right Half shortcut')" "⌃⌥→"
+  "$PROBE" click Adjuster "Clear Center shortcut"
+  same "clear"                       "$(title 'Center shortcut')" "Record Shortcut"
+  "$PROBE" click Adjuster "Restore Defaults…"
+  "$PROBE" click Adjuster "Restore"
+  same "restore defaults"            "$(title 'Left Half shortcut') $(title 'Center Half shortcut') $(grep -c '^shortcut' "$file")" "⌃⌥← Record Shortcut 0"
+  "$PROBE" key 13 cmd
+  same "Command-W closes"            "$(title 'Left Half shortcut')" "none"
+  reset_window
+  check "shortcuts work afterwards"  "$("$PROBE" press TextEdit 123)" "$SX" "$SY" $((SW/2)) "$SH"
+}
+
 cpu_ms() { ps -o cputime= -p "$1" | awk -F'[:.]' '{print (($1*60)+$2)*1000+$3*10}'; }
 
 measure() { # name app-path process
@@ -100,6 +141,10 @@ measure() { # name app-path process
     echo "cpu_ms_dragging_15s=$((c2-c1))"
   } | tee "$OUT/$1.txt" | sed 's/^/  /'
   shot "$1-end"
+  if [ "$1" = Adjuster ]; then
+    shortcut_window
+    echo "  footprint after using the window: $(sudo footprint "$pid" 2>/dev/null | sed -n 's/.*Footprint: \([0-9.]* [KMG]B\).*/\1/p' | head -1)"
+  fi
   kill "$pid"; sleep 1
 }
 

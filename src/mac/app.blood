@@ -41,12 +41,13 @@ pub struct Grab {
 
 pub struct App {
     config: Config
-    /// The settings file as last read, and where it lives.
-    settings: str
+    /// Where the settings file lives. It is read again before each change, so edits made by hand stay.
     path: str
     names: Names
     system: Obj
     target: Obj
+    /// The class of the shortcuts window's list.
+    view_class: Obj
     hotkeys: Vec<Obj>
     windows: Vec<Remembered>
     drag: Drag
@@ -54,6 +55,9 @@ pub struct App {
     screens: Vec<Display>
     tap: Option<Obj>
     footprint: Option<Obj>
+    shortcuts: Option<ShortcutWindow>
+    /// The action whose new shortcut is being typed.
+    recording: Option<u64>
 }
 
 pub fn App.recall(a: App, win: Obj) -> Option<u64> needs { Cf } {
@@ -127,6 +131,7 @@ pub fn App.run(mut a: App, action: u64) needs { Mac } {
 
 /// Register the shortcuts, or none while an ignored app is in front so that it gets its own keys.
 pub fn App.sync_hotkeys(mut a: App) needs { Mac } {
+    if a.recording is .Some(_) { return }
     let quiet = match frontmost() {
         .Some(front) => a.config.ignores(read_text(Kit.bundle_id(front)))
         .None => false
@@ -151,21 +156,29 @@ pub fn App.drop_hotkeys(mut a: App) needs { Events } {
     a.hotkeys.clear()
 }
 
-/// Take new settings text, save it if asked, and put it into effect.
-pub fn App.adopt(mut a: App, move settings: str, save: bool) needs { Mac, std.sys.Fs } {
-    if save { save_settings(a.path, settings) }
+/// Take new settings text, save it if asked, and put it into effect. `false` when saving failed.
+pub fn App.adopt(mut a: App, settings: str, save: bool) -> bool needs { Mac, std.sys.Fs } {
+    let saved = !save || save_settings(a.path, settings)
     a.config = parse_config(settings)
-    a.settings = settings
+    a.recording = .None
     a.drop_hotkeys()
     a.sync_hotkeys()
+    a.show_shortcuts()
+    saved
 }
 
-priv fn save_settings(path: str, settings: str) needs { std.sys.Fs } {
+/// Save and use new settings text.
+pub fn App.change(mut a: App, settings: str) needs { Mac, std.sys.Fs } {
+    if !a.adopt(settings, true) { Events.beep() }
+}
+
+priv fn save_settings(path: str, settings: str) -> bool needs { std.sys.Fs } {
     try {
         std.sys.Fs.make_dir_all(std.path.parent(path)?)?
         std.sys.write_text(path, settings)?
+        true
     } catch {
-        std.sys.IoError { .. } | NotFound {} => return
+        std.sys.IoError { .. } | NotFound {} => false
     }
 }
 
@@ -173,7 +186,7 @@ priv fn save_settings(path: str, settings: str) needs { std.sys.Fs } {
 priv fn load_settings(path: str) -> str needs { std.sys.Fs } {
     std.sys.Fs.read_text(path) catch {
         std.sys.IoError { .. } | std.Malformed { .. } => {
-            if !(std.sys.Fs.exists(path) ?? true) { save_settings(path, DEFAULT_CONFIG) }
+            if !(std.sys.Fs.exists(path) ?? true) { let _ = save_settings(path, DEFAULT_CONFIG) }
             DEFAULT_CONFIG
         }
     }

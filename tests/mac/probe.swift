@@ -81,6 +81,24 @@ func move(_ win: AXUIElement, _ to: CGPoint) {
     AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
 }
 
+/// The first control of an app's windows with this label or title.
+func control(_ owner: String, _ name: String) -> AXUIElement? {
+    guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == owner }) else { return nil }
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(el, 2)
+    var queue = (attribute(el, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+    while !queue.isEmpty {
+        let e = queue.removeFirst()
+        if attribute(e, kAXDescriptionAttribute) as? String == name || attribute(e, kAXTitleAttribute) as? String == name { return e }
+        queue += (attribute(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+    }
+    return nil
+}
+func attribute(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
+    var v: CFTypeRef?
+    return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
+}
+
 switch cmd {
 case "trusted":
     print(AXIsProcessTrusted())
@@ -147,6 +165,16 @@ case "drag": // drag OWNER X Y SHOT: by the title bar
     mouse(.leftMouseUp, to)
     usleep(1_000_000)
     print(show(windowBounds(args[2])))
+case "click": // click OWNER LABEL
+    guard let c = control(args[2], args[3]) else { print("no \(args[3])"); exit(1) }
+    AXUIElementPerformAction(c, kAXPressAction as CFString)
+    usleep(500_000)
+case "title": // title OWNER LABEL
+    print(control(args[2], args[3]).flatMap { attribute($0, kAXTitleAttribute) as? String } ?? "none")
+case "key": // key KEYCODE [ctrl] [opt] [shift] [cmd]
+    let names: [(String, CGEventFlags)] = [("ctrl", .maskControl), ("opt", .maskAlternate), ("shift", .maskShift), ("cmd", .maskCommand)]
+    press(CGKeyCode(args[2])!, names.reduce(into: []) { if args.contains($1.0) { $0.insert($1.1) } })
+    usleep(500_000)
 case "taps": // taps PID: the event taps a process has
     var n: UInt32 = 0
     CGGetEventTapList(0, nil, &n)

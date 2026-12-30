@@ -6,6 +6,8 @@ priv const HOTKEY_SIGNATURE: u32 = 0x41646a72
 priv const PARAM_DIRECT: u32 = 0x2d2d2d2d
 priv const TYPE_HOTKEY_ID: u32 = 0x686b6964
 priv const HOTKEY_PRESSED: EventSpec = EventSpec { class: 0x6b657962, kind: 5 }
+/// ⌘W
+priv const CLOSE_WINDOW: Chord = Chord { key: 13, cmd: true }
 priv const EVENT_DOWN: u32 = 1
 priv const EVENT_UP: u32 = 2
 priv const EVENT_DRAGGED: u32 = 6
@@ -53,12 +55,14 @@ pub fn on_menu_pick(this: Obj, cmd: Sel, item: Obj) {
     provide { std.Unsafe, Mac, std.sys.Host } {
         let state = state_of(this)
         let tag = Kit.tag(item).to_u64()
-        // These two leave the state alone while macOS runs its own event loop.
+        // These leave the state alone while macOS runs its own event loop.
         if tag == TAG_QUIT {
             Kit.terminate(Kit.shared_app(Kit.application_class()), .None)
         } else if tag == TAG_PROBLEMS {
             let found = std.hot.try_with_box<App, str>(state) { a => std.text.join(a.config.problems, "\n") }
             alert("Some settings were skipped", found ?? "")
+        } else if tag == TAG_DEFAULTS && !confirm("Restore the default shortcuts?", "The shortcuts you recorded will be lost. Other settings stay.", "Restore") {
+            // Cancelled.
         } else {
             let _ = std.hot.try_with_box_mut<App, ()>(state) { a => a.pick(tag) }
         }
@@ -91,12 +95,52 @@ pub fn on_tick(this: Obj, cmd: Sel, timer: Obj) {
     }
 }
 
-/// `adjuster://left-half`
+// The list in the shortcuts window. Keys with ⌘ or ⌃ arrive as "key equivalents", the rest as key
+// presses.
+
+@c_fn("adjuster_yes")
+pub fn on_yes(this: Obj, cmd: Sel) -> bool { true }
+
+@c_fn("adjuster_key_down")
+pub fn on_key_down(this: Obj, cmd: Sel, event: Obj) {
+    provide { std.Unsafe, Mac, std.sys.Host } {
+        let c = chord_of(Kit.key_code(event), Kit.modifiers(event))
+        let used = std.hot.try_with_box_mut<App, bool>(state_of(this)) { a => a.record_key(c) }
+        // Not recording: let the list scroll.
+        if !(used ?? false) && Kit.next_responder(this) is .Some(next) { Kit.key_down(next, event) }
+    }
+}
+
+@c_fn("adjuster_key_equivalent")
+pub fn on_key_equivalent(this: Obj, cmd: Sel, event: Obj) -> bool {
+    provide { std.Unsafe, Mac, std.sys.Host } {
+        let c = chord_of(Kit.key_code(event), Kit.modifiers(event))
+        let used = std.hot.try_with_box_mut<App, bool>(state_of(this)) { a => a.record_key(c) }
+        if used ?? false { return true }
+        if c != CLOSE_WINDOW { return false }
+        // There is no menu bar to do this.
+        if Kit.window(this) is .Some(w) { Kit.close(w, .None) }
+        true
+    }
+}
+
+/// The shortcuts window lost the keyboard, or closed.
+@c_fn("adjuster_window_left")
+pub fn on_window_left(this: Obj, cmd: Sel, note: Obj) {
+    provide { std.Unsafe, Mac } {
+        let _ = std.hot.try_with_box_mut<App, ()>(state_of(this)) { a => a.stop_recording() }
+    }
+}
+
+/// `adjuster://left-half`, or `adjuster://shortcuts` for the window.
 @c_fn("adjuster_open_urls")
 pub fn on_open_urls(this: Obj, cmd: Sel, app: Obj, urls: Obj) {
     provide { std.Unsafe, Mac } {
         for i in 0..Kit.count(urls) {
-            if find_action(read_text(Kit.host(Kit.at(urls, i)))) is .Some(action) {
+            let host = read_text(Kit.host(Kit.at(urls, i)))
+            if host == "shortcuts" {
+                let _ = std.hot.try_with_box_mut<App, ()>(state_of(this)) { a => a.open_shortcuts() }
+            } else if find_action(host) is .Some(action) {
                 let _ = std.hot.try_with_box_mut<App, ()>(state_of(this)) { a => a.run(action) }
             }
         }
@@ -125,9 +169,21 @@ priv fn make_target() -> Obj needs { Mac } {
     let _ = ObjcRt.add_method(class, ObjcRt.sel(c"menuNeedsUpdate:"), ObjcRt.open_call().raw(), one)
     let _ = ObjcRt.add_method(class, ObjcRt.sel(c"adjusterSwitched:"), ObjcRt.switched_call().raw(), one)
     let _ = ObjcRt.add_method(class, ObjcRt.sel(c"adjusterTick:"), ObjcRt.tick_call().raw(), one)
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"windowDidResignKey:"), ObjcRt.left_call().raw(), one)
     let _ = ObjcRt.add_method(class, ObjcRt.sel(c"application:openURLs:"), ObjcRt.urls_call().raw(), c"v@:@@")
     ObjcRt.register(class)
     ObjcRt.instance(class, 8)
+}
+
+/// The shortcuts window's list: laid out from the top, and able to take key presses.
+priv fn make_view_class() -> Obj needs { Mac } {
+    let class = ObjcRt.new_class(Kit.view_class(), c"AdjusterShortcutList", 0)
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"isFlipped"), ObjcRt.yes_call().raw(), c"B@:")
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"acceptsFirstResponder"), ObjcRt.yes_call().raw(), c"B@:")
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"keyDown:"), ObjcRt.key_call().raw(), c"v@:@")
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"performKeyEquivalent:"), ObjcRt.equivalent_call().raw(), c"B@:@")
+    ObjcRt.register(class)
+    class
 }
 
 pub fn main() -> u8 {
@@ -142,8 +198,8 @@ pub fn main() -> u8 {
         let system = Ax.system()
         let _ = Ax.set_timeout(system, AX_TIMEOUT)
         let a = App {
-            config: parse_config(settings), settings, path, names: Names.make(), system, target, hotkeys: [], windows: [],
-            drag: .Idle, screens: [], tap: .None, footprint: .None,
+            config: parse_config(settings), path, names: Names.make(), system, target, view_class: make_view_class(), hotkeys: [], windows: [],
+            drag: .Idle, screens: [], tap: .None, footprint: .None, shortcuts: .None, recording: .None,
         }
         a.sync_hotkeys()
         let state = std.hot.box_new<App>(move a)

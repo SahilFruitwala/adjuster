@@ -12,8 +12,13 @@ priv const TAG_QUIT: u64 = 1006
 priv const TAG_ACCESS: u64 = 1007
 priv const TAG_PROBLEMS: u64 = 1008
 priv const TAG_UNSNAP: u64 = 1009
+priv const TAG_SHORTCUTS: u64 = 1010
+priv const TAG_DEFAULTS: u64 = 1011
 /// Plus the gap in points.
 priv const TAG_GAP: u64 = 2000
+/// In the shortcuts window, plus the action.
+priv const TAG_RECORD: u64 = 3000
+priv const TAG_CLEAR: u64 = 4000
 
 priv const GAPS: [u64; 6] = [0, 4, 8, 12, 16, 24]
 priv const INLINE: [(Section, str); 3] = [(.Halves, "Halves"), (.Corners, "Corners"), (.Size, "Size")]
@@ -84,6 +89,7 @@ pub fn App.fill_menu(a: App, menu: Obj) needs { Mac } {
     }
     line(menu)
     if !a.config.problems.is_empty() { b.add(menu, "Settings Problems (${a.config.problems.len()})…", TAG_PROBLEMS, false, .None) }
+    b.add(menu, "Keyboard Shortcuts…", TAG_SHORTCUTS, false, .None)
     b.add(menu, "Edit Settings File…", TAG_EDIT, false, .None)
     b.add(menu, "Reload Settings", TAG_RELOAD, false, .None)
     b.add(menu, "Open at Login", TAG_LOGIN, Kit.login_status(Kit.login_item(Kit.login_class())) == LOGIN_ENABLED, .None)
@@ -91,24 +97,32 @@ pub fn App.fill_menu(a: App, menu: Obj) needs { Mac } {
     b.add(menu, "Quit Adjuster", TAG_QUIT, false, .None)
 }
 
-pub fn App.pick(mut a: App, tag: u64) needs { Mac, std.sys.Fs } {
+pub fn App.pick(mut a: App, tag: u64) needs { Mac, std.sys.Fs, std.Unsafe } {
     if tag < ACTIONS.len() {
         a.run(tag)
+    } else if tag >= TAG_CLEAR {
+        a.set_shortcut(tag - TAG_CLEAR, .None)
+    } else if tag >= TAG_RECORD {
+        a.record(tag - TAG_RECORD)
+    } else if tag == TAG_SHORTCUTS {
+        a.open_shortcuts()
+    } else if tag == TAG_DEFAULTS {
+        a.change(with_default_shortcuts(load_settings(a.path)))
     } else if tag >= TAG_GAP {
-        a.adopt(with_setting(a.settings, "gap", "${tag - TAG_GAP}"), true)
+        a.change(with_setting(load_settings(a.path), "gap", "${tag - TAG_GAP}"))
     } else if tag == TAG_SNAP {
-        a.adopt(with_setting(a.settings, "snap", if a.config.snap { "off" } else { "on" }), true)
+        a.change(with_setting(load_settings(a.path), "snap", if a.config.snap { "off" } else { "on" }))
     } else if tag == TAG_UNSNAP {
-        a.adopt(with_setting(a.settings, "unsnap", if a.config.unsnap { "off" } else { "on" }), true)
+        a.change(with_setting(load_settings(a.path), "unsnap", if a.config.unsnap { "off" } else { "on" }))
     } else if tag == TAG_CYCLE {
-        a.adopt(with_setting(a.settings, "cycle", if a.config.cycle { "off" } else { "on" }), true)
+        a.change(with_setting(load_settings(a.path), "cycle", if a.config.cycle { "off" } else { "on" }))
     } else if tag == TAG_IGNORE {
         if frontmost() is .Some(front) {
             let bundle = read_text(Kit.bundle_id(front))
-            a.adopt(with_ignored(a.settings, bundle, !a.config.ignores(bundle)), true)
+            a.change(with_ignored(load_settings(a.path), bundle, !a.config.ignores(bundle)))
         }
     } else if tag == TAG_RELOAD {
-        a.adopt(load_settings(a.path), false)
+        let _ = a.adopt(load_settings(a.path), false)
     } else if tag == TAG_EDIT {
         with_text(a.path) { p => let _ = Kit.open_url(Kit.workspace(Kit.workspace_class()), Kit.file_url(Kit.url_class(), p)) }
     } else if tag == TAG_LOGIN {
@@ -125,6 +139,18 @@ priv fn ask_for_access() needs { Mac } {
     with_text("AXTrustedCheckOptionPrompt") { key =>
         let _ = Ax.trusted(.Some(Kit.dictionary(Kit.dictionary_class(), Kit.number(Kit.number_class(), true), key)))
     }
+}
+
+/// Ask before doing something that can't be undone.
+priv fn confirm(title: str, details: str, action: str) -> bool needs { Kit, Cf } {
+    let box = Kit.init(Kit.alloc(Kit.alert_class()))
+    with_text(title) { t => Kit.set_message(box, t) }
+    with_text(details) { t => Kit.set_details(box, t) }
+    with_text(action) { t => let _ = Kit.add_button(box, t) }
+    with_text("Cancel") { t => let _ = Kit.add_button(box, t) }
+    let first = Kit.run_modal(box) == 1000
+    Cf.release(box)
+    first
 }
 
 priv fn alert(title: str, details: str) needs { Kit, Cf } {

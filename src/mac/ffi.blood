@@ -62,7 +62,7 @@ pub extern service Events {
     @c_symbol("adjuster_on_hotkey") fn hotkey_call() -> std.ffi.CFn<fn(u64, Obj, Option<std.ffi.Ptr<u8>>) -> i32>
 }
 
-/// The Objective-C runtime calls that make the one class Adjuster defines.
+/// The Objective-C runtime calls that make the two classes Adjuster defines.
 pub extern service ObjcRt {
     fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName"
     fn new_class(base: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair"
@@ -75,6 +75,10 @@ pub extern service ObjcRt {
     @c_symbol("adjuster_menu_open") fn open_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("adjuster_app_switched") fn switched_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("adjuster_tick") fn tick_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("adjuster_yes") fn yes_call() -> std.ffi.CFn<fn(Obj, Sel) -> bool>
+    @c_symbol("adjuster_key_down") fn key_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("adjuster_key_equivalent") fn equivalent_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> bool>
+    @c_symbol("adjuster_window_left") fn left_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
     @c_symbol("adjuster_open_urls") fn urls_call() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
 }
 
@@ -94,6 +98,11 @@ pub extern service Kit {
     @objc_class("NSNumber") fn number_class() -> Obj
     @objc_class("NSDictionary") fn dictionary_class() -> Obj
     @objc_class("NSAlert") fn alert_class() -> Obj
+    @objc_class("NSView") fn view_class() -> Obj
+    @objc_class("NSScrollView") fn scroll_class() -> Obj
+    @objc_class("NSTextField") fn field_class() -> Obj
+    @objc_class("NSButton") fn button_class() -> Obj
+    @objc_class("NSFont") fn font_class() -> Obj
     @objc_class("SMAppService") fn login_class() -> Obj
 
     @objc("alloc") fn alloc(class: Obj) -> Obj
@@ -165,6 +174,37 @@ pub extern service Kit {
     @objc("colorWithAlphaComponent:") fn with_alpha(color: Obj, a: f64) -> Obj
     @objc("CGColor") fn cg_color(color: Obj) -> Obj
 
+    @objc("setTitle:") fn set_title(o: Obj, title: Obj)
+    @objc("setReleasedWhenClosed:") fn set_freed_on_close(w: Obj, on: bool)
+    @objc("setContentMinSize:") fn set_min_size(w: Obj, move size: Pair)
+    @objc("center") fn center_window(w: Obj)
+    @objc("makeKeyAndOrderFront:") fn show_front(w: Obj, sender: Option<Obj>)
+    @objc("makeFirstResponder:") fn focus(w: Obj, view: Option<Obj>) -> bool
+    @objc("performClose:") fn close(w: Obj, sender: Option<Obj>)
+    @objc("window") fn window(v: Obj) -> Option<Obj>
+    @objc("nextResponder") fn next_responder(v: Obj) -> Option<Obj>
+    @objc("keyDown:") fn key_down(responder: Obj, event: Obj)
+    @objc("keyCode") fn key_code(event: Obj) -> u16
+    @objc("modifierFlags") fn modifiers(event: Obj) -> u64
+
+    @objc("initWithFrame:") fn init_frame(v: Obj, move frame: CRect) -> Obj
+    @objc("setFrame:") fn place(v: Obj, move frame: CRect)
+    @objc("addSubview:") fn add_view(v: Obj, child: Obj)
+    @objc("setAutoresizingMask:") fn set_resizing(v: Obj, mask: u64)
+    @objc("setHidden:") fn set_hidden(v: Obj, on: bool)
+    @objc("setAccessibilityLabel:") fn set_spoken(v: Obj, text: Obj)
+    @objc("setDocumentView:") fn set_document(scroll: Obj, v: Obj)
+    @objc("setHasVerticalScroller:") fn set_scroller(scroll: Obj, on: bool)
+    @objc("setDrawsBackground:") fn set_draws_background(scroll: Obj, on: bool)
+    @objc("labelWithString:") fn label(class: Obj, text: Obj) -> Obj
+    @objc("setStringValue:") fn set_string(field: Obj, text: Obj)
+    @objc("setFont:") fn set_font(field: Obj, font: Obj)
+    @objc("boldSystemFontOfSize:") fn bold_font(class: Obj, size: f64) -> Obj
+    @objc("buttonWithTitle:target:action:") fn text_button(class: Obj, title: Obj, target: Obj, action: Sel) -> Obj
+    @objc("setImagePosition:") fn set_image_position(button: Obj, at: u64)
+    @objc("setBordered:") fn set_bordered(button: Obj, on: bool)
+
+    @objc("addButtonWithTitle:") fn add_button(alert: Obj, title: Obj) -> Obj
     @objc("setMessageText:") fn set_message(alert: Obj, text: Obj)
     @objc("setInformativeText:") fn set_details(alert: Obj, text: Obj)
     @objc("runModal") fn run_modal(alert: Obj) -> i64

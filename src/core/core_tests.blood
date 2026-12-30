@@ -77,3 +77,27 @@ test "a placed window dragged away gets its old size back under the pointer" {
     assert !same.frees_size()
     assert !parse_config("unsnap = off").unsnap && parse_config("").unsnap
 }
+
+test "a chord survives the trip to text, symbols and back" {
+    for a in ACTIONS {
+        if parse_chord(a.keys) is .Some(c) { assert parse_chord(c.text() ?? "") == .Some(c) }
+    }
+    // A real arrow key press also carries the fn and keypad flags.
+    let left = chord_of(123, 0xac_0000)
+    assert left == Chord { key: 123, ctrl: true, opt: true }
+    assert left.symbols() == "⌃⌥←" && (left.text() ?? "") == "ctrl+opt+left"
+    assert chord_of(40, 0x12_0000).symbols() == "⇧⌘K" && chord_of(122, 0x10_0000).symbols() == "⌘F1" && chord_of(33, 0x10_0000).symbols() == "⌘["
+    assert !chord_of(0, 0x2_0000).has_modifier() && chord_of(999, 0x10_0000).text() is .None
+}
+
+test "recording a shortcut takes it from the action that had it" {
+    let half = find_action("left-half") ?? 0
+    let center = find_action("center") ?? 0
+    let t = with_shortcut("# mine\ngap = 4\nshortcut.center = ctrl+a\nshortcut.center = ctrl+b\n", center, parse_chord("ctrl+opt+left"))
+    assert t == "# mine\ngap = 4\nshortcut.center = ctrl+opt+left\nshortcut.left-half = none\n"
+    let c = parse_config(t)
+    assert c.problems.is_empty() && c.chords[half] is .None && c.chords[center] == parse_chord("ctrl+opt+left")
+    assert parse_config(with_shortcut(t, center, .None)).chords[center] is .None
+    assert with_default_shortcuts(t) == "# mine\ngap = 4\n"
+    assert with_default_shortcuts(DEFAULT_CONFIG) == DEFAULT_CONFIG
+}

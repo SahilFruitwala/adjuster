@@ -37,7 +37,11 @@ The menu has 43 actions in all, including fourths and sixths. Any of them can ha
 
 ## Settings
 
-The menu covers gaps, dragging, restoring sizes, repeat sizes, ignored apps and opening at login. Shortcuts are set in `~/Library/Application Support/Adjuster/settings.txt`; choose **Edit Settings File…**, then **Reload Settings**:
+The menu covers gaps, dragging, restoring sizes, repeat sizes, ignored apps and opening at login. Choose **Keyboard Shortcuts…** to change shortcuts: click one, then press the new keys. Esc cancels and Delete clears. Keys already used by another action move to the new one. `open adjuster://shortcuts` opens the same window.
+
+Letters follow the US keyboard layout, so on another layout a shortcut can show a different letter from the one printed on the key.
+
+Everything is stored in `~/Library/Application Support/Adjuster/settings.txt`. To edit it by hand, choose **Edit Settings File…**, then **Reload Settings**:
 
 ```
 gap = 8
