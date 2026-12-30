@@ -137,6 +137,13 @@ case "drag": // drag OWNER X Y SHOT: by the title bar
     mouse(.leftMouseUp, to)
     usleep(1_000_000)
     print(show(windowBounds(args[2])))
+case "taps": // taps PID: the event taps a process has
+    var n: UInt32 = 0
+    CGGetEventTapList(0, nil, &n)
+    var list = [CGEventTapInformation](repeating: CGEventTapInformation(), count: Int(n))
+    CGGetEventTapList(n, &list, &n)
+    let mine = list.prefix(Int(n)).filter { $0.tappingProcess == pid_t(args[2])! }
+    print(mine.isEmpty ? "none" : mine.map { "enabled=\($0.enabled) options=\($0.options.rawValue) mask=\($0.eventsOfInterest)" }.joined(separator: "; "))
 case "wiggle": // wiggle SECONDS: drag over the desktop, for measuring CPU use
     let end = Date().addingTimeInterval(Double(args[2])!)
     mouse(.leftMouseDown, CGPoint(x: 400, y: 700))

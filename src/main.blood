@@ -108,7 +108,10 @@ pub fn App.start_tap(mut a: App, state: std.ffi.Ptr<u8>) -> bool needs { Mac } {
     // Session tap, after other taps, listening only: it can never delay the mouse.
     let .Some(port) = Events.tap(1, 1, 1, mask, Events.mouse_call(), .Some(state)) else { return false }
     let source = Cf.port_source(.None, port, 0)
-    with_text("kCFRunLoopCommonModes") { mode => Cf.add_source(Cf.main_loop(), source, mode) }
+    // Core Foundation knows its "common modes" constant by address, not by text: a string of our own
+    // with that name would be a mode that never runs. Name the real modes, idle and menu tracking.
+    with_text("kCFRunLoopDefaultMode") { mode => Cf.add_source(Cf.main_loop(), source, mode) }
+    with_text("NSEventTrackingRunLoopMode") { mode => Cf.add_source(Cf.main_loop(), source, mode) }
     Cf.release(source)
     a.tap = .Some(port)
     true

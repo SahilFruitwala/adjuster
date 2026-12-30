@@ -69,6 +69,7 @@ measure() { # name app-path process
   limit 20 open -g "$2"; sleep 8
   shot "$1-start"
   local pid; pid=$(pgrep -x "$3") || { echo "  not running"; shot "$1-missing"; [ "$STRICT" = 1 ] && FAIL=1; return; }
+  echo "  event taps: $("$PROBE" taps "$pid")"
   behavior "$1"
   shot "$1-drag"
   reset_window
