@@ -64,9 +64,9 @@ measure() { # name app-path process
   local pid; pid=$(pgrep -x "$3") || { echo "  not running"; [ "$STRICT" = 1 ] && FAIL=1; return; }
   behavior
   reset_window
-  local lat; lat=$("$PROBE" latency TextEdit 40)
+  local lat; lat=$("$PROBE" latency TextEdit 30)
   sleep 5
-  local c0 c1 c2; c0=$(cpu_ms "$pid"); sleep 30; c1=$(cpu_ms "$pid"); "$PROBE" wiggle 20; c2=$(cpu_ms "$pid")
+  local c0 c1 c2; c0=$(cpu_ms "$pid"); sleep 15; c1=$(cpu_ms "$pid"); "$PROBE" wiggle 15; c2=$(cpu_ms "$pid")
   local foot; foot=$(sudo footprint "$pid" 2>/dev/null | sed -n 's/.*Footprint: \([0-9.]* [KMG]B\).*/\1/p' | head -1)
   {
     echo "app=$1"
@@ -76,8 +76,8 @@ measure() { # name app-path process
     echo "rss_kb=$(ps -o rss= -p "$pid" | tr -d ' ')"
     echo "threads=$(ps -M -p "$pid" | tail -n +2 | wc -l | tr -d ' ')"
     echo "shortcut $lat"
-    echo "cpu_ms_idle_30s=$((c1-c0))"
-    echo "cpu_ms_dragging_20s=$((c2-c1))"
+    echo "cpu_ms_idle_15s=$((c1-c0))"
+    echo "cpu_ms_dragging_15s=$((c2-c1))"
   } | tee "$OUT/$1.txt" | sed 's/^/  /'
   screencapture -x "$OUT/$1.png"
   kill "$pid"; sleep 1

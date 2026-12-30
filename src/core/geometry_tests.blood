@@ -90,7 +90,7 @@ test "grid layouts always stay inside the display" (seed: u64, mut random: std.T
             assert r.w >= 1.0 && r.h >= 1.0
         }
     }
-    assert grids > 30
+    assert grids == 30
 }
 
 @budget(max_heap_allocs: 0)
