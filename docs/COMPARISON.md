@@ -9,20 +9,20 @@ Both apps ran one after the other on the same GitHub Actions Mac (macOS 15, Appl
 | | Adjuster 0.1.0 | Rectangle 2.0.5 |
 |---|---|---|
 | Shortcut checks passed | 8 of 8 | 8 of 8 |
-| Drag-to-edge checks passed | 2 of 2 | 2 of 2 |
+| Drag and restore checks passed | 6 of 6 | 6 of 6 |
 | App size on disk | 352 KB | 11,260 KB |
 | Memory footprint | 8.8–9.0 MB | about 10 MB |
-| Resident memory | 24 MB | 48 MB |
-| Shortcut to window moving, median | 3.9, 6.7, 6.0 ms | 6.2, 8.4, 6.4 ms |
-| Shortcut to window moving, 90th percentile | 7.3, 9.7, 8.4 ms | 15.0, 14.5, 11.1 ms |
-| Processor time, 15 s idle | 0–10 ms | 0 ms |
-| Processor time, 15 s of dragging | 50 ms (one run) | 190, 180, 150 ms |
+| Resident memory | 22–25 MB | 46–49 MB |
+| Shortcut to window moving, median | 2.9–6.7 ms | 6.1–9.2 ms |
+| Shortcut to window moving, 90th percentile | 7.3–9.7 ms | 10.4–15.2 ms |
+| Processor time, 15 s idle | 0–10 ms | 0–10 ms |
+| Processor time, 15 s of dragging | 40–50 ms | 150–210 ms |
 
 How to read these:
 
-- Speed is from three runs of 30 key presses each. Adjuster was faster each time, by 0.4 to 2.3 ms at the median, which nobody would feel.
+- The checks are from the latest run. The ranges cover five runs, with 30 key presses per app in each. Adjuster was faster in every run, by 0.4 to 3.2 ms at the median, which nobody would feel.
 - Resident memory includes system code shared with other apps. The footprint is the fairer figure, and there the two are close.
-- Adjuster has only one valid dragging figure. In earlier runs a bug kept it from receiving mouse events, so those are left out. The dragging is over the desktop, with no window being moved.
+- Adjuster's dragging figure covers the last three runs. In the first two a bug kept it from receiving mouse events, so those are left out. The dragging is over the desktop, with no window being moved.
 - Processor time is counted in steps of 10 ms.
 - CI Macs don't turn simulated mouse events into a real window drag, so the test moves the window along with the pointer. A drag by hand, several displays and apps other than TextEdit have not been tested.
 
@@ -58,7 +58,7 @@ Rectangle's column comes from reading its 2.0.7 source and documentation, not fr
 | | Adjuster | Rectangle |
 |---|---|---|
 | Snap at edges and corners, with a preview | yes | yes |
-| Get the old size back by dragging a window away | yes, Mac test pending | yes |
+| Get the old size back by dragging a window away | yes | yes |
 | The same after Larger or Smaller | no, that size is kept | yes, can be turned off |
 | Choose what each edge does | no | yes |
 | Snap only while a modifier key is held | no | hidden |
@@ -99,7 +99,7 @@ Rectangle's column comes from reading its 2.0.7 source and documentation, not fr
 | | Adjuster | Rectangle 2.0.7 |
 |---|---|---|
 | Language | Blood 0.0.28 | Swift |
-| App code, without tests | about 1,400 lines | about 34,900 lines |
+| App code, without tests | about 1,500 lines | about 34,900 lines |
 | Third-party libraries | none | MASShortcut, Sparkle |
 
 The line counts reflect the feature gap as much as the language.
