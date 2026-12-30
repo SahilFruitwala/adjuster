@@ -5,7 +5,8 @@ cd "$(dirname "$0")/../.."
 [ "${CI:-}" = true ] || { echo "refusing to run outside CI: this edits the system TCC database" >&2; exit 1; }
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; } # limit SECONDS COMMAND...
 shot() { # print a small screenshot into the log
-  screencapture -x "$OUT/$1.png" && sips -s format jpeg -s formatOptions 35 -Z 720 "$OUT/$1.png" --out "$OUT/$1.jpg" >/dev/null 2>&1
+  [ -f "$OUT/$1.png" ] || screencapture -x "$OUT/$1.png"
+  sips -s format jpeg -s formatOptions 35 -Z 720 "$OUT/$1.png" --out "$OUT/$1.jpg" >/dev/null 2>&1
   echo "shot:$1:$(base64 -i "$OUT/$1.jpg" | tr -d '\n')"
 }
 OUT=.build/e2e; mkdir -p "$OUT"
@@ -55,9 +56,9 @@ behavior() {
   check "center third"         "$("$PROBE" press TextEdit 3)" $((SX+SW/3)) "$SY" $((SW/3)) "$SH"
   check "maximize"             "$("$PROBE" press TextEdit 36)" "$SX" "$SY" "$SW" "$SH"
   reset_window
-  check "drag to left edge"    "$("$PROBE" drag TextEdit 1 $((SY+half2)))" "$SX" "$SY" "$h" "$SH"
+  check "drag to left edge"    "$("$PROBE" drag TextEdit 1 $((SY+half2)) "$OUT/$1-drag.png")" "$SX" "$SY" "$h" "$SH"
   reset_window
-  check "drag to top edge"     "$("$PROBE" drag TextEdit $((SX+h)) 1)" "$SX" "$SY" "$SW" "$SH"
+  check "drag to top edge"     "$("$PROBE" drag TextEdit $((SX+h)) 1 "$OUT/$1-drag2.png")" "$SX" "$SY" "$SW" "$SH"
 }
 
 cpu_ms() { ps -o cputime= -p "$1" | awk -F'[:.]' '{print (($1*60)+$2)*1000+$3*10}'; }
@@ -68,7 +69,8 @@ measure() { # name app-path process
   limit 20 open -g "$2"; sleep 8
   shot "$1-start"
   local pid; pid=$(pgrep -x "$3") || { echo "  not running"; shot "$1-missing"; [ "$STRICT" = 1 ] && FAIL=1; return; }
-  behavior
+  behavior "$1"
+  shot "$1-drag"
   reset_window
   local lat; lat=$("$PROBE" latency TextEdit 30)
   sleep 5

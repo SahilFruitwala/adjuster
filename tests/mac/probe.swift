@@ -61,6 +61,20 @@ func settle(_ owner: String, from old: CGRect, since t0: UInt64) -> (first: Doub
     return nil
 }
 
+func mainWindow(_ owner: String) -> AXUIElement? {
+    guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == owner }) else { return nil }
+    app.activate()
+    let el = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(el, 2)
+    var win: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(el, kAXMainWindowAttribute as CFString, &win) == .success, let win else { return nil }
+    return (win as! AXUIElement)
+}
+func move(_ win: AXUIElement, _ to: CGPoint) {
+    var p = to
+    AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
+}
+
 switch cmd {
 case "trusted":
     print(AXIsProcessTrusted())
@@ -70,15 +84,10 @@ case "screen":
 case "frame":
     print(show(windowBounds(args[2])))
 case "reset": // reset OWNER X Y W H: bring the app forward and put its window there
-    guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == args[2] }) else { print("none"); exit(1) }
-    app.activate()
-    let el = AXUIElementCreateApplication(app.processIdentifier)
-    AXUIElementSetMessagingTimeout(el, 2)
-    var win: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(el, kAXMainWindowAttribute as CFString, &win) == .success, let win else { print("no window"); exit(1) }
-    var p = CGPoint(x: Double(args[3])!, y: Double(args[4])!), z = CGSize(width: Double(args[5])!, height: Double(args[6])!)
-    AXUIElementSetAttributeValue(win as! AXUIElement, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &p)!)
-    AXUIElementSetAttributeValue(win as! AXUIElement, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &z)!)
+    guard let win = mainWindow(args[2]) else { print("no window"); exit(1) }
+    var z = CGSize(width: Double(args[5])!, height: Double(args[6])!)
+    move(win, CGPoint(x: Double(args[3])!, y: Double(args[4])!))
+    AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &z)!)
     usleep(500_000)
     print(show(windowBounds(args[2])))
 case "press": // press OWNER KEYCODE [shift|cmd]
@@ -100,19 +109,31 @@ case "latency": // latency OWNER COUNT: alternate left and right halves
     times.sort()
     if times.isEmpty { print("moved=0"); exit(1) }
     print(String(format: "moved=%d median_ms=%.1f p90_ms=%.1f", times.count, times[times.count / 2], times[times.count * 9 / 10]))
-case "drag": // drag OWNER X Y: by the title bar
-    guard let b = windowBounds(args[2]) else { print("none"); exit(1) }
+case "drag": // drag OWNER X Y SHOT: by the title bar
+    // CI Macs don't start a real window drag for simulated events, so the probe moves the window
+    // along with the pointer. The app under test sees the same mouse events and window moves.
+    guard let b = windowBounds(args[2]), let win = mainWindow(args[2]) else { print("none"); exit(1) }
     let from = CGPoint(x: b.maxX - 60, y: b.minY + 12), to = CGPoint(x: Double(args[3])!, y: Double(args[4])!)
     mouse(.mouseMoved, from)
     usleep(300_000)
     FileHandle.standardError.write(Data("    grabbing \(from) over \(under(from))\n".utf8))
     mouse(.leftMouseDown, from)
     usleep(200_000)
-    for i in 1...40 { let t = Double(i) / 40; mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)) }
+    for i in 1...40 {
+        let t = Double(i) / 40
+        let p = CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+        move(win, CGPoint(x: b.minX + p.x - from.x, y: max(25, b.minY + p.y - from.y)))
+        mouse(.leftMouseDragged, p)
+    }
     usleep(400_000)
     mouse(.leftMouseDragged, to)
     usleep(300_000)
     FileHandle.standardError.write(Data("    holding at \(to) over \(under(to))\n".utf8))
+    let shot = Process()
+    shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    shot.arguments = ["-x", args[5]]
+    try? shot.run()
+    shot.waitUntilExit()
     mouse(.leftMouseUp, to)
     usleep(1_000_000)
     print(show(windowBounds(args[2])))
