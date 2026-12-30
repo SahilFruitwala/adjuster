@@ -9,7 +9,7 @@ priv const HOTKEY_PRESSED: EventSpec = EventSpec { class: 0x6b657962, kind: 5 }
 priv const EVENT_DOWN: u32 = 1
 priv const EVENT_UP: u32 = 2
 priv const EVENT_DRAGGED: u32 = 6
-/// macOS turns a slow tap off and says so with this type.
+/// macOS turns a slow tap off and says so with this type, and no event.
 priv const EVENT_TAP_TIMEOUT: u32 = 0xffff_fffe
 
 // Callbacks carry the state's handle: C ones as their context pointer, Objective-C ones in the extra
@@ -28,7 +28,7 @@ pub fn on_hotkey(next: u64, event: Obj, ctx: Option<std.ffi.Ptr<u8>>) -> i32 {
 }
 
 @c_fn("adjuster_on_mouse")
-pub fn on_mouse(proxy: u64, kind: u32, event: Obj, ctx: Option<std.ffi.Ptr<u8>>) -> u64 {
+pub fn on_mouse(proxy: u64, kind: u32, event: Option<Obj>, ctx: Option<std.ffi.Ptr<u8>>) -> u64 {
     let .Some(state) = ctx else { return 0 }
     provide { Mac } {
         let _ = std.hot.try_with_box_mut<App, ()>(state.raw()) { a =>
@@ -36,8 +36,8 @@ pub fn on_mouse(proxy: u64, kind: u32, event: Obj, ctx: Option<std.ffi.Ptr<u8>>)
                 if a.tap is .Some(port) { Events.enable(port, true) }
             } else if kind == EVENT_UP {
                 a.mouse_up()
-            } else if kind == EVENT_DOWN || !(a.drag is .Idle) {
-                let p = Events.location(event)
+            } else if event is .Some(e) && (kind == EVENT_DOWN || !(a.drag is .Idle)) {
+                let p = Events.location(e)
                 if kind == EVENT_DOWN { a.mouse_down(p.a, p.b) } else { a.mouse_dragged(p.a, p.b) }
             }
         }

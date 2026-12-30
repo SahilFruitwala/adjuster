@@ -171,7 +171,8 @@ pub fn App.mouse_dragged(mut a: App, x: f64, y: f64) needs { Mac } {
         .Pressed { x: px, y: py } => {
             if (x - px).abs() < DRAG_START && (y - py).abs() < DRAG_START { return }
             a.drag = .Idle
-            let .Some(win) = window_at(a.system, px, py, a.names) else { return }
+            // The title bar follows the pointer, so look where the pointer is now.
+            let .Some(win) = window_at(a.system, x, y, a.names) else { return }
             let .Some(start) = window_frame(win, a.names) else {
                 Cf.release(win)
                 return

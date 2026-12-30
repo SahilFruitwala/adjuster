@@ -48,7 +48,7 @@ pub extern service Ax {
 }
 
 pub extern service Events {
-    fn tap(at: u32, place: u32, options: u32, mask: u64, call: std.ffi.CFn<fn(u64, u32, Obj, Option<std.ffi.Ptr<u8>>) -> u64>, ctx: Option<std.ffi.Ptr<u8>>) -> Option<Obj> = "CGEventTapCreate"
+    fn tap(at: u32, place: u32, options: u32, mask: u64, call: std.ffi.CFn<fn(u64, u32, Option<Obj>, Option<std.ffi.Ptr<u8>>) -> u64>, ctx: Option<std.ffi.Ptr<u8>>) -> Option<Obj> = "CGEventTapCreate"
     fn enable(port: Obj, on: bool) = "CGEventTapEnable"
     fn location(event: Obj) -> Pair = "CGEventGetLocation"
     fn hotkey_target() -> Obj = "GetApplicationEventTarget"
@@ -58,7 +58,7 @@ pub extern service Events {
     fn hotkey_id(event: Obj, name: u32, kind: u32, out_kind: Option<std.ffi.MutPtr<u32>>, size: u64, out_size: Option<std.ffi.MutPtr<u64>>, mut out: HotKeyId) -> i32 = "GetEventParameter"
     fn beep() = "NSBeep"
 
-    @c_symbol("adjuster_on_mouse") fn mouse_call() -> std.ffi.CFn<fn(u64, u32, Obj, Option<std.ffi.Ptr<u8>>) -> u64>
+    @c_symbol("adjuster_on_mouse") fn mouse_call() -> std.ffi.CFn<fn(u64, u32, Option<Obj>, Option<std.ffi.Ptr<u8>>) -> u64>
     @c_symbol("adjuster_on_hotkey") fn hotkey_call() -> std.ffi.CFn<fn(u64, Obj, Option<std.ffi.Ptr<u8>>) -> i32>
 }
 
