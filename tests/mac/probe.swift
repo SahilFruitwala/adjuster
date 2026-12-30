@@ -16,16 +16,32 @@ func windowBounds(_ owner: String) -> CGRect? {
 func show(_ r: CGRect?) -> String { r.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width)),\(Int($0.height))" } ?? "none" }
 
 let source = CGEventSource(stateID: .hidSystemState)
-func press(_ key: CGKeyCode, _ flags: CGEventFlags) {
+func press(_ key: CGKeyCode, _ modifiers: CGEventFlags) {
+    // A real keyboard marks arrow keys this way, and macOS won't match the shortcut without it.
+    let flags = (123...126).contains(key) ? modifiers.union([.maskNumericPad, .maskSecondaryFn]) : modifiers
     for down in [true, false] {
         let e = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)!
         e.flags = flags
         e.post(tap: .cghidEventTap)
     }
 }
+var pointer = CGPoint.zero
 func mouse(_ type: CGEventType, _ p: CGPoint) {
-    CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
+    let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!
+    e.setIntegerValueField(.mouseEventClickState, value: 1)
+    e.setIntegerValueField(.mouseEventDeltaX, value: Int64(p.x - pointer.x))
+    e.setIntegerValueField(.mouseEventDeltaY, value: Int64(p.y - pointer.y))
+    pointer = p
+    e.post(tap: .cghidEventTap)
     usleep(12_000)
+}
+/// Every window over `p`, front to back.
+func under(_ p: CGPoint) -> String {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { w -> String? in
+        guard let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), r.contains(p) else { return nil }
+        return "\(w[kCGWindowOwnerName as String] ?? "?")@\(w[kCGWindowLayer as String] ?? "?")[\(show(r))]"
+    }.joined(separator: " ")
 }
 /// Milliseconds until the window differs from `old`, then until it stops moving.
 func settle(_ owner: String, from old: CGRect, since t0: UInt64) -> (first: Double, last: CGRect)? {
@@ -86,13 +102,17 @@ case "latency": // latency OWNER COUNT: alternate left and right halves
     print(String(format: "moved=%d median_ms=%.1f p90_ms=%.1f", times.count, times[times.count / 2], times[times.count * 9 / 10]))
 case "drag": // drag OWNER X Y: by the title bar
     guard let b = windowBounds(args[2]) else { print("none"); exit(1) }
-    let from = CGPoint(x: b.midX + 60, y: b.minY + 10), to = CGPoint(x: Double(args[3])!, y: Double(args[4])!)
+    let from = CGPoint(x: b.maxX - 60, y: b.minY + 12), to = CGPoint(x: Double(args[3])!, y: Double(args[4])!)
     mouse(.mouseMoved, from)
+    usleep(300_000)
+    FileHandle.standardError.write(Data("    grabbing \(from) over \(under(from))\n".utf8))
     mouse(.leftMouseDown, from)
+    usleep(200_000)
     for i in 1...40 { let t = Double(i) / 40; mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)) }
     usleep(400_000)
     mouse(.leftMouseDragged, to)
     usleep(300_000)
+    FileHandle.standardError.write(Data("    holding at \(to) over \(under(to))\n".utf8))
     mouse(.leftMouseUp, to)
     usleep(1_000_000)
     print(show(windowBounds(args[2])))

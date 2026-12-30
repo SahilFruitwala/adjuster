@@ -3,6 +3,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 [ "${CI:-}" = true ] || { echo "refusing to run outside CI: this edits the system TCC database" >&2; exit 1; }
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; } # limit SECONDS COMMAND...
+shot() { # print a small screenshot into the log
+  screencapture -x "$OUT/$1.png" && sips -s format jpeg -s formatOptions 35 -Z 720 "$OUT/$1.png" --out "$OUT/$1.jpg" >/dev/null 2>&1
+  echo "shot:$1:$(base64 -i "$OUT/$1.jpg" | tr -d '\n')"
+}
 OUT=.build/e2e; mkdir -p "$OUT"
 FAIL=0
 swiftc -O tests/mac/probe.swift -o .build/probe || exit 1
@@ -17,6 +22,10 @@ grant com.knollsoft.Rectangle 0
 grant "$PROBE" 1
 sudo pkill -x tccd; sleep 1
 echo "probe trusted: $("$PROBE" trusted)"
+
+# macOS 15 tiles windows at the edges by itself; off, so that only the app under test does.
+for k in EnableTilingByEdgeDrag EnableTopTilingByEdgeDrag EnableTilingOptionAccelerator; do defaults write com.apple.WindowManager $k -bool false; done
+killall WindowManager 2>/dev/null; sleep 2
 
 IFS=, read -r SX SY SW SH <<< "$("$PROBE" screen)"
 echo "usable display: $SX,$SY,$SW,$SH"
@@ -55,9 +64,10 @@ cpu_ms() { ps -o cputime= -p "$1" | awk -F'[:.]' '{print (($1*60)+$2)*1000+$3*10
 
 measure() { # name app-path process
   echo "== $1 =="
-  open -a TextEdit "$OUT/note.txt"; sleep 3
-  open -g "$2"; sleep 8
-  local pid; pid=$(pgrep -x "$3") || { echo "  not running"; [ "$STRICT" = 1 ] && FAIL=1; return; }
+  limit 20 open -a TextEdit "$OUT/note.txt"; sleep 3
+  limit 20 open -g "$2"; sleep 8
+  shot "$1-start"
+  local pid; pid=$(pgrep -x "$3") || { echo "  not running"; shot "$1-missing"; [ "$STRICT" = 1 ] && FAIL=1; return; }
   behavior
   reset_window
   local lat; lat=$("$PROBE" latency TextEdit 30)
@@ -75,7 +85,7 @@ measure() { # name app-path process
     echo "cpu_ms_idle_15s=$((c1-c0))"
     echo "cpu_ms_dragging_15s=$((c2-c1))"
   } | tee "$OUT/$1.txt" | sed 's/^/  /'
-  screencapture -x "$OUT/$1.png"
+  shot "$1-end"
   kill "$pid"; sleep 1
 }
 
@@ -85,6 +95,8 @@ if [ -d /Applications/Rectangle.app ]; then
   defaults write com.knollsoft.Rectangle alternateDefaultShortcuts -bool true
   defaults write com.knollsoft.Rectangle subsequentExecutionMode -int 0
   defaults write com.knollsoft.Rectangle SUEnableAutomaticChecks -bool false
+  sudo xattr -dr com.apple.quarantine /Applications/Rectangle.app
+  echo "Rectangle $(defaults read /Applications/Rectangle.app/Contents/Info CFBundleShortVersionString)"
   STRICT=0; measure Rectangle /Applications/Rectangle.app Rectangle
 fi
 exit $FAIL
