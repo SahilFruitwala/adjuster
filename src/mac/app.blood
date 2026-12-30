@@ -1,0 +1,252 @@
+/// The running app: its state and what happens on a shortcut, a drag or a settings change.
+/// Everything runs on the main thread, one callback at a time.
+namespace adjuster
+
+/// Windows remembered for Restore and repeats. The oldest is forgotten first.
+priv const MAX_REMEMBERED: u64 = 64
+/// How far the pointer moves with the button down before it counts as a drag, in points.
+priv const DRAG_START: f64 = 8.0
+
+@derive(Copy)
+pub struct Remembered { win: Obj, placed: Placed }
+
+@derive(Copy)
+pub enum Drag {
+    Idle,
+    Pressed { x: f64, y: f64 },
+    /// `win` (+1) was at `start` when the drag began; `zone` is the action under the pointer.
+    Dragging { win: Obj, start: Rect, zone: Option<u64> },
+}
+
+pub struct App {
+    config: Config
+    /// The settings file as last read, and where it lives.
+    settings: str
+    path: str
+    names: Names
+    system: Obj
+    target: Obj
+    hotkeys: Vec<Obj>
+    windows: Vec<Remembered>
+    drag: Drag
+    /// The displays, read once when a drag starts.
+    screens: Vec<Display>
+    tap: Option<Obj>
+    footprint: Option<Obj>
+}
+
+pub fn App.recall(a: App, win: Obj) -> Option<u64> needs { Cf } {
+    for i in 0..a.windows.len() {
+        if Cf.equal(a.windows[i].win, win) != 0 { return .Some(i) }
+    }
+    .None
+}
+
+/// Remember `placed` for `win`, moving it to the back of the queue.
+pub fn App.remember(mut a: App, win: Obj, placed: Placed) needs { Cf } {
+    let kept = match a.recall(win) {
+        .Some(i) => a.windows.remove(i) catch { NotFound {} => return }
+        .None => Remembered { win: Cf.retain(win), placed }
+    }
+    if a.windows.len() == MAX_REMEMBERED {
+        let oldest = a.windows.remove(0) catch { NotFound {} => return }
+        Cf.release(oldest.win)
+    }
+    a.windows.push(Remembered { win: kept.win, placed })
+}
+
+/// Run `action` on `win`. `false` when there is nothing to do.
+pub fn App.place(mut a: App, owner: Option<Obj>, win: Obj, action: u64, fresh: bool) -> bool needs { Mac } {
+    let .Some(was) = window_frame(win, a.names) else { return false }
+    let screens = displays()
+    if screens.is_empty() { return false }
+    let usable = [d.usable for d in screens]
+    let here = display_of(was, usable)
+    let last: Option<Placed> = match a.recall(win) {
+        .Some(i) => .Some(a.windows[i].placed)
+        .None => .None
+    }
+    let step = if fresh { 0 } else { next_step(last, action, was, a.config.cycle) }
+    let op = ACTIONS[action].op
+    let goal = match op {
+        .Restore => {
+            let .Some(p) = last else { return false }
+            p.original
+        }
+        .NextDisplay | .PreviousDisplay => {
+            if screens.len() < 2 { return false }
+            carry(was, usable[here], usable[neighbor(usable, here, op == .NextDisplay)])
+        }
+        _ => op.target(was, usable[here], a.config.gap, step) ?? was
+    }
+    match owner {
+        .Some(app) => without_animation(app, a.names) { set_window_frame(win, was, goal, a.names) }
+        .None => set_window_frame(win, was, goal, a.names)
+    }
+    let actual = window_frame(win, a.names) ?? goal
+    a.remember(win, Placed { original: original_of(last, was), goal, actual, action, step })
+    true
+}
+
+/// Run `action` on the focused window of the frontmost app.
+pub fn App.run(mut a: App, action: u64) needs { Mac } {
+    let done = false
+    if frontmost() is .Some(front) {
+        let owner = Ax.app(Kit.pid(front))
+        defer Cf.release(owner)
+        let _ = Ax.set_timeout(owner, AX_TIMEOUT)
+        if ax_copy(owner, a.names.focused) is .Some(win) {
+            done = a.place(.Some(owner), win, action, false)
+            Cf.release(win)
+        }
+    }
+    if !done { Events.beep() }
+}
+
+/// Register the shortcuts, or none while an ignored app is in front so that it gets its own keys.
+pub fn App.sync_hotkeys(mut a: App) needs { Mac } {
+    let quiet = match frontmost() {
+        .Some(front) => a.config.ignores(read_text(Kit.bundle_id(front)))
+        .None => false
+    }
+    if quiet == a.hotkeys.is_empty() && quiet { return }
+    if !quiet && !a.hotkeys.is_empty() { return }
+    a.drop_hotkeys()
+    if quiet { return }
+    let to = Events.hotkey_target()
+    for i in 0..a.config.chords.len() {
+        if a.config.chords[i] is .Some(c) {
+            let made: Option<Obj> = .None
+            let id = HotKeyId { signature: HOTKEY_SIGNATURE, id: i.to_u32() }
+            // Fails when another app owns the shortcut; the menu still works.
+            if Events.register(c.key, c.carbon(), id, to, 0, mut made) == 0 && made is .Some(h) { a.hotkeys.push(h) }
+        }
+    }
+}
+
+pub fn App.drop_hotkeys(mut a: App) needs { Events } {
+    for h in a.hotkeys { let _ = Events.unregister(h) }
+    a.hotkeys.clear()
+}
+
+/// Take new settings text, save it if asked, and put it into effect.
+pub fn App.adopt(mut a: App, move settings: str, save: bool) needs { Mac, std.sys.Fs } {
+    if save { save_settings(a.path, settings) }
+    a.config = parse_config(settings)
+    a.settings = settings
+    a.drop_hotkeys()
+    a.sync_hotkeys()
+}
+
+priv fn save_settings(path: str, settings: str) needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path)?)?
+        std.sys.write_text(path, settings)?
+    } catch {
+        std.sys.IoError { .. } | NotFound {} => return
+    }
+}
+
+/// The text on disk; the commented defaults, written out, on first launch.
+priv fn load_settings(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => {
+            if !(std.sys.Fs.exists(path) ?? true) { save_settings(path, DEFAULT_CONFIG) }
+            DEFAULT_CONFIG
+        }
+    }
+}
+
+// Dragging. A press costs nothing, a drag costs one window lookup, and after that a move away from
+// the edges is a few comparisons.
+
+pub fn App.mouse_down(mut a: App, x: f64, y: f64) needs { Mac } {
+    a.end_drag()
+    if a.config.snap { a.drag = .Pressed { x, y } }
+}
+
+pub fn App.mouse_dragged(mut a: App, x: f64, y: f64) needs { Mac } {
+    match a.drag {
+        .Idle => {}
+        .Pressed { x: px, y: py } => {
+            if (x - px).abs() < DRAG_START && (y - py).abs() < DRAG_START { return }
+            a.drag = .Idle
+            let .Some(win) = window_at(a.system, px, py, a.names) else { return }
+            let .Some(start) = window_frame(win, a.names) else {
+                Cf.release(win)
+                return
+            }
+            a.screens = displays()
+            a.drag = .Dragging { win, start, zone: .None }
+        }
+        .Dragging { win, start, zone } => {
+            let next: Option<u64> = .None
+            let area = start
+            for d in a.screens {
+                if d.full.contains(x, y) {
+                    next = snap_action(x, y, d.full)
+                    area = d.usable
+                }
+            }
+            if next == zone { return }
+            if next is .Some(i) {
+                // Only a window that moved without resizing is being dragged by its title bar.
+                let .Some(now) = window_frame(win, a.names) else { return }
+                if now.near(start, 1.0) || (now.w - start.w).abs() > 1.0 || (now.h - start.h).abs() > 1.0 { return }
+                a.show_footprint(ACTIONS[i].op.target(now, area, a.config.gap, 0) ?? now)
+            } else { a.hide_footprint() }
+            a.drag = .Dragging { win, start, zone: next }
+        }
+    }
+}
+
+pub fn App.mouse_up(mut a: App) needs { Mac } {
+    if a.drag is .Dragging { win, zone: .Some(i), .. } {
+        a.hide_footprint()
+        let _ = a.place(.None, win, i, true)
+    }
+    a.end_drag()
+}
+
+pub fn App.end_drag(mut a: App) needs { Mac } {
+    if a.drag is .Dragging { win, zone, .. } {
+        if zone is .Some(_) { a.hide_footprint() }
+        Cf.release(win)
+    }
+    a.drag = .Idle
+}
+
+/// The preview of where the window will land; the window is made on first use and kept.
+pub fn App.show_footprint(mut a: App, r: Rect) needs { Mac } {
+    let primary = if a.screens.is_empty() { 0.0 } else { a.screens[0].full.h }
+    let f = flip(CRect { x: r.x, y: r.y, w: r.w, h: r.h }, primary)
+    let frame = CRect { x: f.x, y: f.y, w: f.w, h: f.h }
+    let w = match a.footprint {
+        .Some(w) => w
+        .None => {
+            let w = Kit.init_window(Kit.alloc(Kit.window_class()), frame, 0, 2, false)
+            Kit.set_opaque(w, false)
+            Kit.set_background(w, Kit.clear_color(Kit.color_class()))
+            Kit.set_click_through(w, true)
+            Kit.set_level(w, 3)
+            // On every Space, and above full-screen apps.
+            Kit.set_spaces(w, 1 | 256)
+            let v = Kit.content(w)
+            Kit.set_layered(v, true)
+            let l = Kit.layer(v)
+            let accent = Kit.accent_color(Kit.color_class())
+            Kit.set_background(l, Kit.cg_color(Kit.with_alpha(accent, 0.22)))
+            Kit.set_border_color(l, Kit.cg_color(Kit.with_alpha(accent, 0.8)))
+            Kit.set_border(l, 2.0)
+            Kit.set_radius(l, 12.0)
+            a.footprint = .Some(w)
+            w
+        }
+    }
+    Kit.set_frame(w, frame, true)
+    Kit.show(w)
+}
+
+pub fn App.hide_footprint(a: App) needs { Kit } {
+    if a.footprint is .Some(w) { Kit.hide(w, .None) }
+}

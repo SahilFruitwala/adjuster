@@ -1,0 +1,172 @@
+/// Entry point and the callbacks macOS calls.
+namespace adjuster
+
+/// "Adjr"
+priv const HOTKEY_SIGNATURE: u32 = 0x41646a72
+priv const PARAM_DIRECT: u32 = 0x2d2d2d2d
+priv const TYPE_HOTKEY_ID: u32 = 0x686b6964
+priv const HOTKEY_PRESSED: EventSpec = EventSpec { class: 0x6b657962, kind: 5 }
+priv const EVENT_DOWN: u32 = 1
+priv const EVENT_UP: u32 = 2
+priv const EVENT_DRAGGED: u32 = 6
+/// macOS turns a slow tap off and says so with this type.
+priv const EVENT_TAP_TIMEOUT: u32 = 0xffff_fffe
+
+// Callbacks carry the state's handle: C ones as their context pointer, Objective-C ones in the extra
+// bytes of the menu target. `try_with_box_mut` answers `.None` instead of overlapping a borrow.
+
+@c_fn("adjuster_on_hotkey")
+pub fn on_hotkey(next: u64, event: Obj, ctx: Option<std.ffi.Ptr<u8>>) -> i32 {
+    let .Some(state) = ctx else { return 0 }
+    provide { Mac } {
+        let id = HotKeyId { signature: 0, id: 0 }
+        if Events.hotkey_id(event, PARAM_DIRECT, TYPE_HOTKEY_ID, .None, 8, .None, mut id) != 0 { return 0 }
+        if id.signature != HOTKEY_SIGNATURE || id.id >= ACTIONS.len() { return 0 }
+        let _ = std.hot.try_with_box_mut<App, ()>(state.raw()) { a => a.run(id.id.to_u64()) }
+    }
+    0
+}
+
+@c_fn("adjuster_on_mouse")
+pub fn on_mouse(proxy: u64, kind: u32, event: Obj, ctx: Option<std.ffi.Ptr<u8>>) -> u64 {
+    let .Some(state) = ctx else { return 0 }
+    provide { Mac } {
+        let _ = std.hot.try_with_box_mut<App, ()>(state.raw()) { a =>
+            if kind == EVENT_TAP_TIMEOUT {
+                if a.tap is .Some(port) { Events.enable(port, true) }
+            } else if kind == EVENT_UP {
+                a.mouse_up()
+            } else if kind == EVENT_DOWN || !(a.drag is .Idle) {
+                let p = Events.location(event)
+                if kind == EVENT_DOWN { a.mouse_down(p.a, p.b) } else { a.mouse_dragged(p.a, p.b) }
+            }
+        }
+    }
+    // The tap only listens, so macOS ignores the event returned.
+    0
+}
+
+priv fn state_of(target: Obj) -> u64 needs { ObjcRt, std.Unsafe } { ObjcRt.extra_bytes(target).read() }
+
+@c_fn("adjuster_menu_pick")
+pub fn on_menu_pick(this: Obj, cmd: Sel, item: Obj) {
+    provide { std.Unsafe, Mac, std.sys.Host } {
+        let state = state_of(this)
+        let tag = Kit.tag(item).to_u64()
+        // These two leave the state alone while macOS runs its own event loop.
+        if tag == TAG_QUIT {
+            Kit.terminate(Kit.shared_app(Kit.application_class()), .None)
+        } else if tag == TAG_PROBLEMS {
+            let found = std.hot.try_with_box<App, str>(state) { a => std.text.join(a.config.problems, "\n") }
+            alert("Some settings were skipped", found ?? "")
+        } else {
+            let _ = std.hot.try_with_box_mut<App, ()>(state) { a => a.pick(tag) }
+        }
+    }
+}
+
+@c_fn("adjuster_menu_open")
+pub fn on_menu_open(this: Obj, cmd: Sel, menu: Obj) {
+    provide { std.Unsafe, Mac } {
+        let _ = std.hot.try_with_box<App, ()>(state_of(this)) { a => a.fill_menu(menu) }
+    }
+}
+
+@c_fn("adjuster_app_switched")
+pub fn on_app_switched(this: Obj, cmd: Sel, note: Obj) {
+    provide { std.Unsafe, Mac } {
+        let _ = std.hot.try_with_box_mut<App, ()>(state_of(this)) { a => a.sync_hotkeys() }
+    }
+}
+
+/// Runs until Accessibility access is granted, then starts the mouse tap and stops.
+@c_fn("adjuster_tick")
+pub fn on_tick(this: Obj, cmd: Sel, timer: Obj) {
+    provide { std.Unsafe, Mac } {
+        if Ax.trusted(.None) == 0 { return }
+        let state = state_of(this)
+        let _ = std.hot.try_with_box_mut<App, ()>(state) { a =>
+            if a.start_tap(std.ffi.Ptr.from_raw<u8>(state)) { Kit.invalidate(timer) }
+        }
+    }
+}
+
+/// `adjuster://left-half`
+@c_fn("adjuster_open_urls")
+pub fn on_open_urls(this: Obj, cmd: Sel, app: Obj, urls: Obj) {
+    provide { std.Unsafe, Mac } {
+        for i in 0..Kit.count(urls) {
+            if find_action(read_text(Kit.host(Kit.at(urls, i)))) is .Some(action) {
+                let _ = std.hot.try_with_box_mut<App, ()>(state_of(this)) { a => a.run(action) }
+            }
+        }
+    }
+}
+
+pub fn App.start_tap(mut a: App, state: std.ffi.Ptr<u8>) -> bool needs { Mac } {
+    let mask: u64 = (1u64 << EVENT_DOWN) | (1u64 << EVENT_UP) | (1u64 << EVENT_DRAGGED)
+    // Session tap, after other taps, listening only: it can never delay the mouse.
+    let .Some(port) = Events.tap(1, 1, 1, mask, Events.mouse_call(), .Some(state)) else { return false }
+    let source = Cf.port_source(.None, port, 0)
+    with_text("kCFRunLoopCommonModes") { mode => Cf.add_source(Cf.main_loop(), source, mode) }
+    Cf.release(source)
+    a.tap = .Some(port)
+    true
+}
+
+/// The object menus, timers and AppKit call back into.
+priv fn make_target() -> Obj needs { Mac } {
+    let class = ObjcRt.new_class(Kit.object_class(), c"AdjusterTarget", 0)
+    let one = c"v@:@"
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"adjusterPick:"), ObjcRt.pick_call().raw(), one)
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"menuNeedsUpdate:"), ObjcRt.open_call().raw(), one)
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"adjusterSwitched:"), ObjcRt.switched_call().raw(), one)
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"adjusterTick:"), ObjcRt.tick_call().raw(), one)
+    let _ = ObjcRt.add_method(class, ObjcRt.sel(c"application:openURLs:"), ObjcRt.urls_call().raw(), c"v@:@@")
+    ObjcRt.register(class)
+    ObjcRt.instance(class, 8)
+}
+
+pub fn main() -> u8 {
+    provide { std.Unsafe, Mac, std.sys.Host } {
+        let app = Kit.shared_app(Kit.application_class())
+        // A menu bar app: no Dock icon.
+        let _ = Kit.set_policy(app, 1)
+        let target = make_target()
+        let home = std.os.env("HOME") ?? "/"
+        let path = std.path.join(home, "Library/Application Support/Adjuster/settings.txt")
+        let settings = load_settings(path)
+        let system = Ax.system()
+        let _ = Ax.set_timeout(system, AX_TIMEOUT)
+        let a = App {
+            config: parse_config(settings), settings, path, names: Names.make(), system, target, hotkeys: [], windows: [],
+            drag: .Idle, screens: [], tap: .None, footprint: .None,
+        }
+        a.sync_hotkeys()
+        let state = std.hot.box_new<App>(move a)
+        let ctx = std.ffi.Ptr.from_raw<u8>(state)
+        ObjcRt.extra_bytes(target).write(state)
+
+        let _ = Events.on_hotkey(Events.hotkey_target(), Events.hotkey_call(), 1, HOTKEY_PRESSED, .Some(ctx), .None)
+        with_text("NSWorkspaceDidActivateApplicationNotification") { name =>
+            Kit.observe(Kit.center(Kit.workspace(Kit.workspace_class())), target, ObjcRt.sel(c"adjusterSwitched:"), name, .None)
+        }
+
+        // Variable width (-1); the system draws the symbol to suit the menu bar.
+        let item = Cf.retain(Kit.status_item(Kit.status_bar(Kit.status_bar_class()), -1.0))
+        with_text("rectangle.3.group") { name =>
+            with_text("Adjuster") { label =>
+                if Kit.button(item) is .Some(button) && Kit.symbol(Kit.image_class(), name, label) is .Some(image) { Kit.set_image(button, image) }
+            }
+        }
+        let menu = Kit.init(Kit.alloc(Kit.menu_class()))
+        Kit.set_delegate(menu, target)
+        Kit.set_menu(item, menu)
+        Kit.set_delegate(app, target)
+
+        if Ax.trusted(.None) == 0 { ask_for_access() }
+        let _ = Kit.timer(Kit.timer_class(), 1.0, target, ObjcRt.sel(c"adjusterTick:"), .None, true)
+        Kit.run(app)
+    }
+    0
+}

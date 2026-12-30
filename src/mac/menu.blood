@@ -1,0 +1,133 @@
+/// The menu bar menu. It is rebuilt each time it opens, so it always shows the current state.
+namespace adjuster
+
+/// Menu tags below `ACTIONS.len()` run that action; the rest are these.
+priv const TAG_SNAP: u64 = 1000
+priv const TAG_CYCLE: u64 = 1001
+priv const TAG_IGNORE: u64 = 1002
+priv const TAG_EDIT: u64 = 1003
+priv const TAG_RELOAD: u64 = 1004
+priv const TAG_LOGIN: u64 = 1005
+priv const TAG_QUIT: u64 = 1006
+priv const TAG_ACCESS: u64 = 1007
+priv const TAG_PROBLEMS: u64 = 1008
+/// Plus the gap in points.
+priv const TAG_GAP: u64 = 2000
+
+priv const GAPS: [u64; 6] = [0, 4, 8, 12, 16, 24]
+priv const INLINE: [(Section, str); 3] = [(.Halves, "Halves"), (.Corners, "Corners"), (.Size, "Size")]
+priv const NESTED: [(Section, str); 5] = [(.Thirds, "Thirds"), (.Fourths, "Fourths"), (.Sixths, "Sixths"), (.Move, "Move"), (.Display, "Display")]
+priv const LOGIN_ENABLED: i64 = 1
+
+@derive(Copy)
+pub struct MenuBuilder { target: Obj, pick: Sel }
+
+priv fn MenuBuilder.add(b: MenuBuilder, menu: Obj, title: str, tag: u64, on: bool, chord: Option<Chord>) needs { Kit, Cf } {
+    let t = text(title)
+    let k = text(match chord { .Some(c) => c.menu_key(), .None => "" })
+    let item = Kit.init_item(Kit.alloc(Kit.item_class()), t, .Some(b.pick), k)
+    if chord is .Some(c) { Kit.set_mask(item, c.cocoa()) }
+    Kit.set_target(item, b.target)
+    Kit.set_tag(item, tag.to_i64())
+    if on { Kit.set_state(item, 1) }
+    Kit.add_item(menu, item)
+    Cf.release(item)
+    Cf.release(t)
+    Cf.release(k)
+}
+
+/// A new submenu on `menu`; the parent keeps it alive.
+priv fn MenuBuilder.nest(b: MenuBuilder, menu: Obj, title: str) -> Obj needs { Kit, Cf } {
+    let t = text(title)
+    let k = text("")
+    let item = Kit.init_item(Kit.alloc(Kit.item_class()), t, .None, k)
+    let sub = Kit.init(Kit.alloc(Kit.menu_class()))
+    Kit.set_submenu(item, sub)
+    Kit.add_item(menu, item)
+    Cf.release(sub)
+    Cf.release(item)
+    Cf.release(t)
+    Cf.release(k)
+    sub
+}
+
+priv fn line(menu: Obj) needs { Kit } { Kit.add_item(menu, Kit.separator(Kit.item_class())) }
+
+priv fn MenuBuilder.section(b: MenuBuilder, a: App, menu: Obj, section: Section) needs { Kit, Cf } {
+    for i in 0..ACTIONS.len() {
+        if ACTIONS[i].section == section { b.add(menu, ACTIONS[i].title, i, false, a.config.chords[i]) }
+    }
+}
+
+pub fn App.fill_menu(a: App, menu: Obj) needs { Mac } {
+    let b = MenuBuilder { target: a.target, pick: ObjcRt.sel(std.ffi.cstr_static("adjusterPick:")) }
+    Kit.clear_menu(menu)
+    if Ax.trusted(.None) == 0 {
+        b.add(menu, "Allow Accessibility Access…", TAG_ACCESS, false, .None)
+        line(menu)
+    }
+    for s in INLINE {
+        b.section(a, menu, s.0)
+        line(menu)
+    }
+    for s in NESTED { b.section(a, b.nest(menu, s.1), s.0) }
+    line(menu)
+    let gaps = b.nest(menu, "Gap")
+    for g in GAPS { b.add(gaps, if g == 0 { "None" } else { "$g pt" }, TAG_GAP + g, a.config.gap == g.to_f64(), .None) }
+    b.add(menu, "Snap by Dragging", TAG_SNAP, a.config.snap, .None)
+    b.add(menu, "Repeat to Change Size", TAG_CYCLE, a.config.cycle, .None)
+    if frontmost() is .Some(front) {
+        let bundle = read_text(Kit.bundle_id(front))
+        if !bundle.is_empty() { b.add(menu, "Ignore ${read_text(Kit.name(front))}", TAG_IGNORE, a.config.ignores(bundle), .None) }
+    }
+    line(menu)
+    if !a.config.problems.is_empty() { b.add(menu, "Settings Problems (${a.config.problems.len()})…", TAG_PROBLEMS, false, .None) }
+    b.add(menu, "Edit Settings File…", TAG_EDIT, false, .None)
+    b.add(menu, "Reload Settings", TAG_RELOAD, false, .None)
+    b.add(menu, "Open at Login", TAG_LOGIN, Kit.login_status(Kit.login_item(Kit.login_class())) == LOGIN_ENABLED, .None)
+    line(menu)
+    b.add(menu, "Quit Adjuster", TAG_QUIT, false, .None)
+}
+
+pub fn App.pick(mut a: App, tag: u64) needs { Mac, std.sys.Fs } {
+    if tag < ACTIONS.len() {
+        a.run(tag)
+    } else if tag >= TAG_GAP {
+        a.adopt(with_setting(a.settings, "gap", "${tag - TAG_GAP}"), true)
+    } else if tag == TAG_SNAP {
+        a.adopt(with_setting(a.settings, "snap", if a.config.snap { "off" } else { "on" }), true)
+    } else if tag == TAG_CYCLE {
+        a.adopt(with_setting(a.settings, "cycle", if a.config.cycle { "off" } else { "on" }), true)
+    } else if tag == TAG_IGNORE {
+        if frontmost() is .Some(front) {
+            let bundle = read_text(Kit.bundle_id(front))
+            a.adopt(with_ignored(a.settings, bundle, !a.config.ignores(bundle)), true)
+        }
+    } else if tag == TAG_RELOAD {
+        a.adopt(load_settings(a.path), false)
+    } else if tag == TAG_EDIT {
+        with_text(a.path) { p => let _ = Kit.open_url(Kit.workspace(Kit.workspace_class()), Kit.file_url(Kit.url_class(), p)) }
+    } else if tag == TAG_LOGIN {
+        let service = Kit.login_item(Kit.login_class())
+        let ok = if Kit.login_status(service) == LOGIN_ENABLED { Kit.login_off(service, .None) } else { Kit.login_on(service, .None) }
+        if !ok { Events.beep() }
+    } else if tag == TAG_ACCESS {
+        ask_for_access()
+    }
+}
+
+/// Ask macOS for its Accessibility prompt.
+priv fn ask_for_access() needs { Mac } {
+    with_text("AXTrustedCheckOptionPrompt") { key =>
+        let _ = Ax.trusted(.Some(Kit.dictionary(Kit.dictionary_class(), Kit.number(Kit.number_class(), true), key)))
+    }
+}
+
+priv fn alert(title: str, details: str) needs { Kit, Cf } {
+    Kit.activate(Kit.shared_app(Kit.application_class()), true)
+    let box = Kit.init(Kit.alloc(Kit.alert_class()))
+    with_text(title) { t => Kit.set_message(box, t) }
+    with_text(details) { t => Kit.set_details(box, t) }
+    let _ = Kit.run_modal(box)
+    Cf.release(box)
+}

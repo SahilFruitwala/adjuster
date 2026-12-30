@@ -1,0 +1,136 @@
+/// The settings file: `key = value` lines and `#` comments. The menu edits single lines in place, so
+/// comments and order survive.
+namespace adjuster
+
+pub const MAX_GAP: u64 = 100
+
+pub struct Config {
+    pub gap: f64
+    /// Drag a window to a display edge to place it.
+    pub snap: bool
+    /// Repeating a shortcut steps through sizes.
+    pub cycle: bool
+    /// Bundle ids that keep their own shortcuts.
+    pub ignored: Vec<str>
+    /// One slot per row of `ACTIONS`.
+    pub chords: Vec<Option<Chord>>
+    /// Lines that were not understood, ready to show.
+    pub problems: Vec<str>
+}
+
+pub const DEFAULT_CONFIG: str = """
+# Adjuster settings. Choose "Reload Settings" in the menu after editing.
+
+# Space around and between windows, in points (0 to 100).
+gap = 0
+# Drag a window to a display edge to place it.
+snap = on
+# Press a shortcut again to step through sizes.
+cycle = on
+
+# Shortcuts: ctrl, opt, shift and cmd, then a key. "none" turns one off.
+# shortcut.left-half = ctrl+opt+left
+# shortcut.first-fourth = ctrl+opt+1
+
+# Apps that keep their own shortcuts, by bundle id. One line each.
+# ignore = com.example.app
+
+"""
+
+pub fn Config.default() -> Config {
+    Config { gap: 0.0, snap: true, cycle: true, ignored: [], chords: [parse_chord(a.keys) for a in ACTIONS], problems: [] }
+}
+
+priv fn parse_switch(v: str) -> Option<bool> {
+    if v == "on" { .Some(true) } else if v == "off" { .Some(false) } else { .None }
+}
+
+/// Apply one setting. `false` when the key or value is not understood.
+priv fn Config.apply(mut c: Config, key: str, value: str) -> bool {
+    if key == "gap" {
+        let n = std.num.parse_u64(value) catch { std.Malformed { .. } | std.Overflow { .. } => return false }
+        if n > MAX_GAP { return false }
+        c.gap = n.to_f64()
+        return true
+    }
+    if key == "snap" || key == "cycle" {
+        let .Some(on) = parse_switch(value) else { return false }
+        if key == "snap" { c.snap = on } else { c.cycle = on }
+        return true
+    }
+    if key == "ignore" {
+        if !c.ignores(value) { c.ignored.push(value.clone()) }
+        return !value.is_empty()
+    }
+    if key.starts_with("shortcut.") {
+        let .Some(i) = find_action(key[9..].clone()) else { return false }
+        let chord = parse_chord(value)
+        if chord is .None && value != "none" { return false }
+        c.chords[i] = chord
+        return true
+    }
+    false
+}
+
+/// Never fails: a bad line keeps its default and is reported in `problems`.
+pub fn parse_config(text: str) -> Config {
+    let c = Config.default()
+    let n: u64 = 0
+    for raw in text.lines() {
+        n += 1
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        let at = line.find("=") catch { NotFound {} => line.len() }
+        let ok = if at == line.len() { false } else {
+            let key = line[..at].trim()
+            let value = line[at + 1..].trim()
+            c.apply(key, value)
+        }
+        if !ok { c.problems.push("Line $n: $line") }
+    }
+    for i in 0..c.chords.len() {
+        for j in 0..i {
+            if c.chords[i] is .Some(a) && c.chords[j] is .Some(b) && a == b {
+                c.problems.push("${ACTIONS[j].id} and ${ACTIONS[i].id} share a shortcut")
+            }
+        }
+    }
+    c
+}
+
+pub fn Config.ignores(c: Config, bundle: str) -> bool {
+    for b in c.ignored {
+        if b == bundle { return true }
+    }
+    false
+}
+
+/// `line`'s setting, when it is `key = value` for this `key`.
+priv fn setting(line: str, key: str) -> Option<str> {
+    let at = line.find("=") catch { NotFound {} => return .None }
+    if line[..at].trim() == key { .Some(line[at + 1..].trim()) } else { .None }
+}
+
+/// `text` with the first `key` line set to `value`, or a new line at the end.
+pub fn with_setting(text: str, key: str, value: str) -> str {
+    let out = ""
+    let done = false
+    for line in text.lines() {
+        if !done && setting(line, key) is .Some(_) {
+            out.push("$key = $value\n")
+            done = true
+        } else { out.push("$line\n") }
+    }
+    if !done { out.push("$key = $value\n") }
+    out
+}
+
+/// `text` with `bundle` ignored or not.
+pub fn with_ignored(text: str, bundle: str, on: bool) -> str {
+    let out = ""
+    for line in text.lines() {
+        if (setting(line, "ignore") ?? "") != bundle { out.push("$line\n") }
+    }
+    if on { out.push("ignore = $bundle\n") }
+    out
+}

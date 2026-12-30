@@ -1,0 +1,201 @@
+/// Every macOS call Adjuster makes. No Objective-C or C source is compiled: `@objc` ops lower to
+/// typed `objc_msgSend` calls and the rest are plain C symbols.
+namespace adjuster
+
+/// An Objective-C object, class or Core Foundation reference. Never null: nullable ones are
+/// `Option<Obj>`. Ownership follows Apple's naming rule; `Cf.release` ends a +1.
+@derive(Copy)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+
+@derive(Copy)
+@repr(transparent) pub struct Sel { priv raw: u64 }
+
+/// `CGPoint` and `CGSize`: two doubles either way.
+@derive(Copy)
+@repr(C) pub struct Pair { a: f64, b: f64 }
+
+/// `CGRect` and `NSRect`.
+@derive(Copy)
+@repr(C) pub struct CRect { x: f64, y: f64, w: f64, h: f64 }
+
+@derive(Copy)
+@repr(C) pub struct HotKeyId { signature: u32, id: u32 }
+
+@derive(Copy)
+@repr(C) pub struct EventSpec { class: u32, kind: u32 }
+
+pub extern service Cf {
+    fn string(alloc: Option<Obj>, text: std.ffi.CStr, encoding: u32) -> Obj = "CFStringCreateWithCString"
+    fn retain(o: Obj) -> Obj = "CFRetain"
+    fn release(o: Obj) = "CFRelease"
+    fn equal(a: Obj, b: Obj) -> u8 = "CFEqual"
+    fn truth(b: Obj) -> u8 = "CFBooleanGetValue"
+    fn main_loop() -> Obj = "CFRunLoopGetMain"
+    fn add_source(run_loop: Obj, source: Obj, mode: Obj) = "CFRunLoopAddSource"
+    fn port_source(alloc: Option<Obj>, port: Obj, order: i64) -> Obj = "CFMachPortCreateRunLoopSource"
+}
+
+pub extern service Ax {
+    fn trusted(options: Option<Obj>) -> u8 = "AXIsProcessTrustedWithOptions"
+    fn system() -> Obj = "AXUIElementCreateSystemWide"
+    fn app(pid: i32) -> Obj = "AXUIElementCreateApplication"
+    fn set_timeout(el: Obj, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
+    fn copy(el: Obj, name: Obj, mut out: Option<Obj>) -> i32 = "AXUIElementCopyAttributeValue"
+    fn set(el: Obj, name: Obj, value: Obj) -> i32 = "AXUIElementSetAttributeValue"
+    fn at(el: Obj, x: f32, y: f32, mut out: Option<Obj>) -> i32 = "AXUIElementCopyElementAtPosition"
+    fn wrap(kind: u32, value: Pair) -> Obj = "AXValueCreate"
+    fn unwrap(value: Obj, kind: u32, mut out: Pair) -> u8 = "AXValueGetValue"
+}
+
+pub extern service Events {
+    fn tap(at: u32, place: u32, options: u32, mask: u64, call: std.ffi.CFn<fn(u64, u32, Obj, Option<std.ffi.Ptr<u8>>) -> u64>, ctx: Option<std.ffi.Ptr<u8>>) -> Option<Obj> = "CGEventTapCreate"
+    fn enable(port: Obj, on: bool) = "CGEventTapEnable"
+    fn location(event: Obj) -> Pair = "CGEventGetLocation"
+    fn hotkey_target() -> Obj = "GetApplicationEventTarget"
+    fn on_hotkey(target: Obj, call: std.ffi.CFn<fn(u64, Obj, Option<std.ffi.Ptr<u8>>) -> i32>, count: u64, spec: EventSpec, ctx: Option<std.ffi.Ptr<u8>>, out: Option<std.ffi.MutPtr<u64>>) -> i32 = "InstallEventHandler"
+    fn register(key: u32, mods: u32, move id: HotKeyId, target: Obj, options: u32, mut out: Option<Obj>) -> i32 = "RegisterEventHotKey"
+    fn unregister(hotkey: Obj) -> i32 = "UnregisterEventHotKey"
+    fn hotkey_id(event: Obj, name: u32, kind: u32, out_kind: Option<std.ffi.MutPtr<u32>>, size: u64, out_size: Option<std.ffi.MutPtr<u64>>, mut out: HotKeyId) -> i32 = "GetEventParameter"
+    fn beep() = "NSBeep"
+
+    @c_symbol("adjuster_on_mouse") fn mouse_call() -> std.ffi.CFn<fn(u64, u32, Obj, Option<std.ffi.Ptr<u8>>) -> u64>
+    @c_symbol("adjuster_on_hotkey") fn hotkey_call() -> std.ffi.CFn<fn(u64, Obj, Option<std.ffi.Ptr<u8>>) -> i32>
+}
+
+/// The Objective-C runtime calls that make the one class Adjuster defines.
+pub extern service ObjcRt {
+    fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName"
+    fn new_class(base: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair"
+    fn add_method(class: Obj, name: Sel, call: u64, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn register(class: Obj) = "objc_registerClassPair"
+    fn instance(class: Obj, extra: u64) -> Obj = "class_createInstance"
+    fn extra_bytes(o: Obj) -> std.ffi.MutPtr<u64> = "object_getIndexedIvars"
+
+    @c_symbol("adjuster_menu_pick") fn pick_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("adjuster_menu_open") fn open_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("adjuster_app_switched") fn switched_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("adjuster_tick") fn tick_call() -> std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>
+    @c_symbol("adjuster_open_urls") fn urls_call() -> std.ffi.CFn<fn(Obj, Sel, Obj, Obj) -> ()>
+}
+
+pub extern service Kit {
+    @objc_class("NSObject") fn object_class() -> Obj
+    @objc_class("NSApplication") fn application_class() -> Obj
+    @objc_class("NSWorkspace") fn workspace_class() -> Obj
+    @objc_class("NSScreen") fn screen_class() -> Obj
+    @objc_class("NSStatusBar") fn status_bar_class() -> Obj
+    @objc_class("NSImage") fn image_class() -> Obj
+    @objc_class("NSMenu") fn menu_class() -> Obj
+    @objc_class("NSMenuItem") fn item_class() -> Obj
+    @objc_class("NSWindow") fn window_class() -> Obj
+    @objc_class("NSColor") fn color_class() -> Obj
+    @objc_class("NSTimer") fn timer_class() -> Obj
+    @objc_class("NSURL") fn url_class() -> Obj
+    @objc_class("NSNumber") fn number_class() -> Obj
+    @objc_class("NSDictionary") fn dictionary_class() -> Obj
+    @objc_class("NSAlert") fn alert_class() -> Obj
+    @objc_class("SMAppService") fn login_class() -> Obj
+
+    @objc("alloc") fn alloc(class: Obj) -> Obj
+    @objc("init") fn init(o: Obj) -> Obj
+    @objc("count") fn count(list: Obj) -> u64
+    @objc("objectAtIndex:") fn at(list: Obj, i: u64) -> Obj
+    @objc("UTF8String") fn utf8(text: Obj) -> Option<str>
+    @objc("numberWithBool:") fn number(class: Obj, v: bool) -> Obj
+    @objc("dictionaryWithObject:forKey:") fn dictionary(class: Obj, v: Obj, key: Obj) -> Obj
+
+    @objc("sharedApplication") fn shared_app(class: Obj) -> Obj
+    @objc("setActivationPolicy:") fn set_policy(app: Obj, policy: i64) -> bool
+    @objc("setDelegate:") fn set_delegate(o: Obj, delegate: Obj)
+    @objc("run") fn run(app: Obj)
+    @objc("terminate:") fn terminate(app: Obj, sender: Option<Obj>)
+    @objc("activateIgnoringOtherApps:") fn activate(app: Obj, force: bool)
+
+    @objc("sharedWorkspace") fn workspace(class: Obj) -> Obj
+    @objc("frontmostApplication") fn frontmost(ws: Obj) -> Option<Obj>
+    @objc("processIdentifier") fn pid(app: Obj) -> i32
+    @objc("bundleIdentifier") fn bundle_id(app: Obj) -> Option<Obj>
+    @objc("localizedName") fn name(app: Obj) -> Option<Obj>
+    @objc("notificationCenter") fn center(ws: Obj) -> Obj
+    @objc("addObserver:selector:name:object:") fn observe(center: Obj, who: Obj, what: Sel, name: Obj, from_obj: Option<Obj>)
+    @objc("openURL:") fn open_url(ws: Obj, url: Obj) -> bool
+    @objc("fileURLWithPath:") fn file_url(class: Obj, path: Obj) -> Obj
+    @objc("host") fn host(url: Obj) -> Option<Obj>
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn timer(class: Obj, seconds: f64, target: Obj, what: Sel, info: Option<Obj>, repeats: bool) -> Obj
+    @objc("invalidate") fn invalidate(timer: Obj)
+
+    @objc("screens") fn screens(class: Obj) -> Obj
+    @objc("frame") fn frame(o: Obj) -> CRect
+    @objc("visibleFrame") fn visible_frame(screen: Obj) -> CRect
+
+    @objc("systemStatusBar") fn status_bar(class: Obj) -> Obj
+    @objc("statusItemWithLength:") fn status_item(bar: Obj, length: f64) -> Obj
+    @objc("button") fn button(item: Obj) -> Option<Obj>
+    @objc("setImage:") fn set_image(o: Obj, image: Obj)
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(class: Obj, name: Obj, label: Obj) -> Option<Obj>
+    @objc("setMenu:") fn set_menu(item: Obj, menu: Obj)
+    @objc("setSubmenu:") fn set_submenu(item: Obj, menu: Obj)
+    @objc("addItem:") fn add_item(menu: Obj, item: Obj)
+    @objc("removeAllItems") fn clear_menu(menu: Obj)
+    @objc("separatorItem") fn separator(class: Obj) -> Obj
+    @objc("initWithTitle:action:keyEquivalent:") fn init_item(item: Obj, title: Obj, action: Option<Sel>, key: Obj) -> Obj
+    @objc("setKeyEquivalentModifierMask:") fn set_mask(item: Obj, mask: u64)
+    @objc("setTarget:") fn set_target(item: Obj, target: Obj)
+    @objc("setTag:") fn set_tag(item: Obj, tag: i64)
+    @objc("tag") fn tag(item: Obj) -> i64
+    @objc("setState:") fn set_state(item: Obj, state: i64)
+
+    @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(w: Obj, move frame: CRect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("setFrame:display:") fn set_frame(w: Obj, move frame: CRect, display: bool)
+    @objc("setOpaque:") fn set_opaque(w: Obj, on: bool)
+    @objc("setIgnoresMouseEvents:") fn set_click_through(w: Obj, on: bool)
+    @objc("setLevel:") fn set_level(w: Obj, level: i64)
+    @objc("setCollectionBehavior:") fn set_spaces(w: Obj, flags: u64)
+    @objc("setBackgroundColor:") fn set_background(o: Obj, color: Obj)
+    @objc("orderFrontRegardless") fn show(w: Obj)
+    @objc("orderOut:") fn hide(w: Obj, sender: Option<Obj>)
+    @objc("contentView") fn content(w: Obj) -> Obj
+    @objc("setWantsLayer:") fn set_layered(v: Obj, on: bool)
+    @objc("layer") fn layer(v: Obj) -> Obj
+    @objc("setCornerRadius:") fn set_radius(l: Obj, r: f64)
+    @objc("setBorderWidth:") fn set_border(l: Obj, w: f64)
+    @objc("setBorderColor:") fn set_border_color(l: Obj, color: Obj)
+    @objc("clearColor") fn clear_color(class: Obj) -> Obj
+    @objc("controlAccentColor") fn accent_color(class: Obj) -> Obj
+    @objc("colorWithAlphaComponent:") fn with_alpha(color: Obj, a: f64) -> Obj
+    @objc("CGColor") fn cg_color(color: Obj) -> Obj
+
+    @objc("setMessageText:") fn set_message(alert: Obj, text: Obj)
+    @objc("setInformativeText:") fn set_details(alert: Obj, text: Obj)
+    @objc("runModal") fn run_modal(alert: Obj) -> i64
+
+    @objc("mainAppService") fn login_item(class: Obj) -> Obj
+    @objc("status") fn login_status(service: Obj) -> i64
+    @objc("registerAndReturnError:") fn login_on(service: Obj, err: Option<Obj>) -> bool
+    @objc("unregisterAndReturnError:") fn login_off(service: Obj, err: Option<Obj>) -> bool
+}
+
+pub layer Mac = { Cf, Ax, Events, ObjcRt, Kit }
+
+/// A new `NSString`/`CFString` (+1). Text holding a NUL becomes empty.
+priv fn text(s: str) -> Obj needs { Cf } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => std.ffi.cstr_static("") }
+        Cf.string(.None, c, 0x0800_0100)
+    }
+}
+
+/// Lend `s` as an `NSString` for one call.
+@inline
+priv fn with_text<R>(s: str, f: Obj -> R from { f }) -> R needs { Cf } {
+    let t = text(s)
+    defer Cf.release(t)
+    f(t)
+}
+
+priv fn read_text(t: Option<Obj>) -> str needs { Kit } {
+    match t {
+        .Some(o) => Kit.utf8(o) ?? ""
+        .None => ""
+    }
+}

@@ -1,0 +1,124 @@
+namespace adjuster
+
+priv const DESK: Rect = Rect { x: 0.0, y: 25.0, w: 1440.0, h: 875.0 }
+priv const TALL: Rect = Rect { x: 1440.0, y: 0.0, w: 1080.0, h: 1920.0 }
+priv const WIN: Rect = Rect { x: 200.0, y: 200.0, w: 600.0, h: 400.0 }
+
+priv fn place(id: str, win: Rect, area: Rect, gap: f64, step: u64) -> Rect {
+    let .Some(a) = find_action(id) else { return Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+    ACTIONS[a].op.target(win, area, gap, step) ?? win
+}
+
+test "halves split the display with no seam" {
+    let l = place("left-half", WIN, DESK, 0.0, 0)
+    let r = place("right-half", WIN, DESK, 0.0, 0)
+    assert l == Rect { x: 0.0, y: 25.0, w: 720.0, h: 875.0 }
+    assert r == Rect { x: 720.0, y: 25.0, w: 720.0, h: 875.0 }
+}
+
+test "repeating a half steps through 2/3 and 1/3 and back, on its own side" {
+    assert place("left-half", WIN, DESK, 0.0, 1) == Rect { x: 0.0, y: 25.0, w: 960.0, h: 875.0 }
+    assert place("left-half", WIN, DESK, 0.0, 2) == Rect { x: 0.0, y: 25.0, w: 480.0, h: 875.0 }
+    assert place("left-half", WIN, DESK, 0.0, 3) == place("left-half", WIN, DESK, 0.0, 0)
+    assert place("right-half", WIN, DESK, 0.0, 1) == Rect { x: 480.0, y: 25.0, w: 960.0, h: 875.0 }
+    assert place("right-half", WIN, DESK, 0.0, 2) == Rect { x: 960.0, y: 25.0, w: 480.0, h: 875.0 }
+    assert place("bottom-half", WIN, DESK, 0.0, 2).bottom() == DESK.bottom()
+}
+
+test "repeating a third walks across the display both ways" {
+    assert place("first-third", WIN, DESK, 0.0, 1) == place("center-third", WIN, DESK, 0.0, 0)
+    assert place("first-third", WIN, DESK, 0.0, 2) == place("last-third", WIN, DESK, 0.0, 0)
+    assert place("last-third", WIN, DESK, 0.0, 1) == place("center-third", WIN, DESK, 0.0, 0)
+    assert place("last-third", WIN, DESK, 0.0, 2) == place("first-third", WIN, DESK, 0.0, 0)
+}
+
+test "a gap is the same width at the edge and between neighbors" {
+    let l = place("left-half", WIN, DESK, 10.0, 0)
+    let r = place("right-half", WIN, DESK, 10.0, 0)
+    assert l.x - DESK.x == 10.0
+    assert r.x - l.right() == 10.0
+    assert DESK.right() - r.right() == 10.0
+    assert place("maximize", WIN, DESK, 10.0, 0) == Rect { x: 10.0, y: 35.0, w: 1420.0, h: 855.0 }
+}
+
+test "thirds stack on a portrait display" {
+    let top = place("first-third", WIN, TALL, 0.0, 0)
+    assert top == Rect { x: 1440.0, y: 0.0, w: 1080.0, h: 640.0 }
+    assert place("last-two-thirds", WIN, TALL, 0.0, 0) == Rect { x: 1440.0, y: 640.0, w: 1080.0, h: 1280.0 }
+}
+
+test "center, push and full height keep what they should" {
+    assert place("center", WIN, DESK, 0.0, 0) == Rect { x: 420.0, y: 263.0, w: 600.0, h: 400.0 }
+    assert place("move-right", WIN, DESK, 0.0, 0) == Rect { x: 840.0, ..WIN }
+    assert place("maximize-height", WIN, DESK, 0.0, 0) == Rect { x: 200.0, y: 25.0, w: 600.0, h: 875.0 }
+}
+
+test "resizing keeps an edge the window touches and stays on the display" {
+    let left = place("left-half", WIN, DESK, 0.0, 0)
+    let more = place("larger", left, DESK, 0.0, 0)
+    assert more.x == 0.0 && more.w == 750.0 && more.h == 875.0
+    let w = WIN
+    for _ in 0..100u64 { w = place("smaller", w, DESK, 0.0, 0) }
+    assert w.w == 360.0 && w.h == 219.0
+    for _ in 0..100u64 { w = place("larger", w, DESK, 0.0, 0) }
+    assert w == DESK
+}
+
+test "a window keeps its relative place on another display" {
+    let half = place("left-half", WIN, DESK, 0.0, 0)
+    assert carry(half, DESK, TALL) == Rect { x: 1440.0, y: 0.0, w: 540.0, h: 1920.0 }
+}
+
+test "display_of picks the most overlap, then the nearest" {
+    let all = [DESK, TALL]
+    assert display_of(WIN, all) == 0
+    assert display_of(Rect { x: 1400.0, y: 100.0, w: 600.0, h: 400.0 }, all) == 1
+    assert display_of(Rect { x: 9000.0, y: 100.0, w: 10.0, h: 10.0 }, all) == 1
+}
+
+/// Every action, any window, any display: the result is on the display and never empty.
+test "grid layouts always stay inside the display" (seed: u64, mut random: std.Tape) {
+    let area = Rect { x: random.pick(4000).to_f64() - 2000.0, y: random.pick(2000).to_f64(), w: 600.0 + random.pick(5000).to_f64(), h: 600.0 + random.pick(3000).to_f64() }
+    let gap = random.pick(40).to_f64()
+    let step = random.pick(6)
+    let grids: u64 = 0
+    for a in ACTIONS {
+        if a.op is .Grid { .. } {
+            grids += 1
+            let r = a.op.target(WIN, area, gap, step) ?? WIN
+            assert r.x >= area.x && r.y >= area.y && r.right() <= area.right() && r.bottom() <= area.bottom()
+            assert r.w >= 1.0 && r.h >= 1.0
+        }
+    }
+    assert grids > 30
+}
+
+@budget(max_heap_allocs: 0)
+priv fn place_everything() -> f64 {
+    let sum: f64 = 0.0
+    for a in ACTIONS {
+        for step in 0..3u64 { sum += (a.op.target(WIN, DESK, 8.0, step) ?? WIN).w }
+    }
+    sum
+}
+
+test "computing a layout never touches the heap" { assert place_everything() > 0.0 }
+
+pub fn bench_layout(mut b: std.perf.Bencher) -> u64 {
+    let acc: f64 = 0.0
+    let i: u64 = 0
+    while b.step() {
+        let a = ACTIONS[i % ACTIONS.len()]
+        acc += (a.op.target(WIN, DESK, 8.0, i) ?? WIN).x
+        i += 1
+    }
+    acc.to_u64()
+}
+
+test "next display goes left to right and wraps, whatever order macOS lists them in" {
+    let above = Rect { y: -900.0, ..DESK }
+    let all = [DESK, TALL, above]
+    assert neighbor(all, 2, true) == 0 && neighbor(all, 0, true) == 1 && neighbor(all, 1, true) == 2
+    assert neighbor(all, 2, false) == 1 && neighbor(all, 0, false) == 2
+    assert neighbor([DESK], 0, true) == 0
+}

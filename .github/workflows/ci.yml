@@ -1,0 +1,37 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  BLOOD_VERSION: 0.0.28
+  BLOOD_SHA256: 67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-macos-arm64.tar.gz" -o blood.tar.gz
+          echo "$BLOOD_SHA256  blood.tar.gz" | shasum -a 256 -c
+          mkdir -p "$HOME/.blood-ci" && tar -xzf blood.tar.gz -C "$HOME/.blood-ci" && rm blood.tar.gz
+          echo "$HOME/.blood-ci" >> "$GITHUB_PATH"
+      - run: blood check
+      - run: blood test
+      - run: ./scripts/build.sh
+      - name: Archive
+        run: ditto -c -k --keepParent .build/Adjuster.app .build/Adjuster.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: Adjuster, path: .build/Adjuster.zip }
+      - name: Get Rectangle to compare with
+        run: brew install --cask rectangle
+        continue-on-error: true
+      - name: Drive both apps with real key presses and drags
+        run: ./tests/mac/e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: e2e, path: .build/e2e }

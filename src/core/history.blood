@@ -1,0 +1,31 @@
+/// What Adjuster remembers about a window it has placed.
+namespace adjuster
+
+/// Apps round the frames they are given; terminals snap to whole characters.
+const SLACK: f64 = 2.0
+
+@derive(Copy)
+pub struct Placed {
+    /// Where the user had the window before Adjuster touched it.
+    pub original: Rect
+    /// The frame asked for, and the one the app settled on.
+    pub goal: Rect
+    pub actual: Rect
+    pub action: u64
+    pub step: u64
+}
+
+/// `win` is still where it was put. An app may report its old frame for a moment, so either counts.
+pub fn Placed.holds(p: Placed, win: Rect) -> bool { win.near(p.actual, SLACK) || win.near(p.goal, SLACK) }
+
+/// The repeat count for pressing `action` on a window now at `win`.
+pub fn next_step(last: Option<Placed>, action: u64, win: Rect, cycle: bool) -> u64 {
+    let .Some(p) = last else { return 0 }
+    if cycle && p.action == action && p.holds(win) { p.step + 1 } else { 0 }
+}
+
+/// The frame Restore should bring back: the first one, unless the user has moved the window since.
+pub fn original_of(last: Option<Placed>, win: Rect) -> Rect {
+    let .Some(p) = last else { return win }
+    if p.holds(win) { p.original } else { win }
+}

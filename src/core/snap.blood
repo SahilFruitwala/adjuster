@@ -1,0 +1,28 @@
+/// Where a dragged window lands, by pointer position.
+namespace adjuster
+
+/// How close to a display edge the pointer must be, in points.
+const EDGE: f64 = 6.0
+/// How far from a corner still counts as the corner.
+const CORNER: f64 = 60.0
+
+/// The action for a pointer on `display` (its full frame), or `.None` away from the edges.
+/// The top edge fills, the bottom edge gives thirds, the sides give halves and corners give quarters.
+pub fn snap_action(x: f64, y: f64, display: Rect) -> Option<u64> {
+    let left = x - display.x
+    let right = display.right() - x
+    let top = y - display.y
+    let bottom = display.bottom() - y
+    if left > EDGE && right > EDGE && top > EDGE && bottom > EDGE { return .None }
+    let id = if left <= CORNER && top <= CORNER { "top-left" }
+        else if right <= CORNER && top <= CORNER { "top-right" }
+        else if left <= CORNER && bottom <= CORNER { "bottom-left" }
+        else if right <= CORNER && bottom <= CORNER { "bottom-right" }
+        else if left <= EDGE { "left-half" }
+        else if right <= EDGE { "right-half" }
+        else if top <= EDGE { "maximize" }
+        else if left < display.w / 3.0 { "first-third" }
+        else if right < display.w / 3.0 { "last-third" }
+        else { "center-third" }
+    find_action(id)
+}

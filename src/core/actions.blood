@@ -1,0 +1,71 @@
+/// The action table. An action is its row number; adding a row adds the action everywhere: menu,
+/// shortcut, config key and URL.
+namespace adjuster
+
+@derive(Copy, Eq, Show)
+pub enum Section { Halves, Corners, Thirds, Fourths, Sixths, Size, Move, Display }
+
+pub struct Action {
+    pub id: str
+    pub title: str
+    pub section: Section
+    pub op: Op
+    /// The default shortcut in config syntax, or `""`.
+    pub keys: str = ""
+}
+
+priv fn grid(cols: u8, rows: u8, x: u8, y: u8, cycle: Cycle) -> Op { .Grid { cell: Cell { cols, rows, x, y }, cycle } }
+priv fn wide(cols: u8, x: u8, w: u8) -> Op { .Grid { cell: Cell { cols, rows: 1, x, y: 0, w }, cycle: .Fixed } }
+
+pub const ACTIONS: [Action; 43] = [
+    Action { id: "left-half", title: "Left Half", section: .Halves, op: grid(2, 1, 0, 0, .Width), keys: "ctrl+opt+left" },
+    Action { id: "right-half", title: "Right Half", section: .Halves, op: grid(2, 1, 1, 0, .Width), keys: "ctrl+opt+right" },
+    Action { id: "top-half", title: "Top Half", section: .Halves, op: grid(1, 2, 0, 0, .Height), keys: "ctrl+opt+up" },
+    Action { id: "bottom-half", title: "Bottom Half", section: .Halves, op: grid(1, 2, 0, 1, .Height), keys: "ctrl+opt+down" },
+    Action { id: "center-half", title: "Center Half", section: .Halves, op: wide(4, 1, 2) },
+    Action { id: "top-left", title: "Top Left", section: .Corners, op: grid(2, 2, 0, 0, .Width), keys: "ctrl+opt+u" },
+    Action { id: "top-right", title: "Top Right", section: .Corners, op: grid(2, 2, 1, 0, .Width), keys: "ctrl+opt+i" },
+    Action { id: "bottom-left", title: "Bottom Left", section: .Corners, op: grid(2, 2, 0, 1, .Width), keys: "ctrl+opt+j" },
+    Action { id: "bottom-right", title: "Bottom Right", section: .Corners, op: grid(2, 2, 1, 1, .Width), keys: "ctrl+opt+k" },
+    Action { id: "first-third", title: "First Third", section: .Thirds, op: grid(3, 1, 0, 0, .Forward), keys: "ctrl+opt+d" },
+    Action { id: "center-third", title: "Center Third", section: .Thirds, op: wide(3, 1, 1), keys: "ctrl+opt+f" },
+    Action { id: "last-third", title: "Last Third", section: .Thirds, op: grid(3, 1, 2, 0, .Backward), keys: "ctrl+opt+g" },
+    Action { id: "first-two-thirds", title: "First Two Thirds", section: .Thirds, op: wide(3, 0, 2), keys: "ctrl+opt+e" },
+    Action { id: "center-two-thirds", title: "Center Two Thirds", section: .Thirds, op: wide(6, 1, 4), keys: "ctrl+opt+r" },
+    Action { id: "last-two-thirds", title: "Last Two Thirds", section: .Thirds, op: wide(3, 1, 2), keys: "ctrl+opt+t" },
+    Action { id: "first-fourth", title: "First Fourth", section: .Fourths, op: wide(4, 0, 1) },
+    Action { id: "second-fourth", title: "Second Fourth", section: .Fourths, op: wide(4, 1, 1) },
+    Action { id: "third-fourth", title: "Third Fourth", section: .Fourths, op: wide(4, 2, 1) },
+    Action { id: "last-fourth", title: "Last Fourth", section: .Fourths, op: wide(4, 3, 1) },
+    Action { id: "first-three-fourths", title: "First Three Fourths", section: .Fourths, op: wide(4, 0, 3) },
+    Action { id: "last-three-fourths", title: "Last Three Fourths", section: .Fourths, op: wide(4, 1, 3) },
+    Action { id: "top-left-sixth", title: "Top Left Sixth", section: .Sixths, op: grid(3, 2, 0, 0, .Fixed) },
+    Action { id: "top-center-sixth", title: "Top Center Sixth", section: .Sixths, op: grid(3, 2, 1, 0, .Fixed) },
+    Action { id: "top-right-sixth", title: "Top Right Sixth", section: .Sixths, op: grid(3, 2, 2, 0, .Fixed) },
+    Action { id: "bottom-left-sixth", title: "Bottom Left Sixth", section: .Sixths, op: grid(3, 2, 0, 1, .Fixed) },
+    Action { id: "bottom-center-sixth", title: "Bottom Center Sixth", section: .Sixths, op: grid(3, 2, 1, 1, .Fixed) },
+    Action { id: "bottom-right-sixth", title: "Bottom Right Sixth", section: .Sixths, op: grid(3, 2, 2, 1, .Fixed) },
+    Action { id: "maximize", title: "Maximize", section: .Size, op: .Fill(100), keys: "ctrl+opt+return" },
+    Action { id: "almost-maximize", title: "Almost Maximize", section: .Size, op: .Fill(90) },
+    Action { id: "maximize-height", title: "Maximize Height", section: .Size, op: .FullHeight, keys: "ctrl+opt+shift+up" },
+    Action { id: "larger", title: "Larger", section: .Size, op: .Resize(30), keys: "ctrl+opt+equal" },
+    Action { id: "smaller", title: "Smaller", section: .Size, op: .Resize(-30), keys: "ctrl+opt+minus" },
+    Action { id: "center", title: "Center", section: .Size, op: .Center, keys: "ctrl+opt+c" },
+    Action { id: "restore", title: "Restore", section: .Size, op: .Restore, keys: "ctrl+opt+delete" },
+    Action { id: "move-left", title: "Move Left", section: .Move, op: .Push(.Left) },
+    Action { id: "move-right", title: "Move Right", section: .Move, op: .Push(.Right) },
+    Action { id: "move-up", title: "Move Up", section: .Move, op: .Push(.Top) },
+    Action { id: "move-down", title: "Move Down", section: .Move, op: .Push(.Bottom) },
+    Action { id: "next-display", title: "Next Display", section: .Display, op: .NextDisplay, keys: "ctrl+opt+cmd+right" },
+    Action { id: "previous-display", title: "Previous Display", section: .Display, op: .PreviousDisplay, keys: "ctrl+opt+cmd+left" },
+    Action { id: "top-two-thirds", title: "Top Two Thirds", section: .Thirds, op: .Grid { cell: Cell { cols: 1, rows: 3, x: 0, y: 0, h: 2 }, cycle: .Fixed } },
+    Action { id: "bottom-two-thirds", title: "Bottom Two Thirds", section: .Thirds, op: .Grid { cell: Cell { cols: 1, rows: 3, x: 0, y: 1, h: 2 }, cycle: .Fixed } },
+    Action { id: "center-three-fourths", title: "Center Three Fourths", section: .Fourths, op: wide(8, 1, 6) },
+]
+
+pub fn find_action(id: str) -> Option<u64> {
+    for i in 0..ACTIONS.len() {
+        if ACTIONS[i].id == id { return .Some(i) }
+    }
+    .None
+}

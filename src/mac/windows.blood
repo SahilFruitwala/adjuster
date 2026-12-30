@@ -1,0 +1,106 @@
+/// Reading and writing other apps' windows through the Accessibility API.
+namespace adjuster
+
+priv const AX_POINT: u32 = 1
+priv const AX_SIZE: u32 = 2
+/// Give up on an app that does not answer, in seconds; the system default is 6.
+priv const AX_TIMEOUT: f32 = 0.5
+
+/// Attribute names, made once at launch.
+@derive(Copy)
+pub struct Names { focused: Obj, window: Obj, position: Obj, size: Obj, enhanced: Obj }
+
+pub fn Names.make() -> Names needs { Cf } {
+    Names { focused: text("AXFocusedWindow"), window: text("AXWindow"), position: text("AXPosition"), size: text("AXSize"), enhanced: text("AXEnhancedUserInterface") }
+}
+
+/// A display's full frame and the part left by the menu bar and Dock.
+@derive(Copy)
+pub struct Display { full: Rect, usable: Rect }
+
+/// AppKit measures up from the bottom of the primary display; flip to top-down. Its own inverse.
+priv fn flip(r: CRect, primary: f64) -> Rect { Rect { x: r.x, y: primary - r.y - r.h, w: r.w, h: r.h } }
+
+priv fn displays() -> Vec<Display> needs { Kit } {
+    let list = Kit.screens(Kit.screen_class())
+    let n = Kit.count(list)
+    let out: Vec<Display> = Vec.with_capacity(n)
+    let primary: f64 = 0.0
+    for i in 0..n {
+        let s = Kit.at(list, i)
+        let full = Kit.frame(s)
+        if i == 0 { primary = full.h }
+        out.push(Display { full: flip(full, primary), usable: flip(Kit.visible_frame(s), primary) })
+    }
+    out
+}
+
+/// An attribute's value (+1).
+priv fn ax_copy(el: Obj, name: Obj) -> Option<Obj> needs { Ax } {
+    let out: Option<Obj> = .None
+    if Ax.copy(el, name, mut out) == 0 { out } else { .None }
+}
+
+priv fn ax_pair(el: Obj, name: Obj, kind: u32) -> Option<Pair> needs { Ax, Cf } {
+    let .Some(v) = ax_copy(el, name) else { return .None }
+    defer Cf.release(v)
+    let out = Pair { a: 0.0, b: 0.0 }
+    if Ax.unwrap(v, kind, mut out) != 0 { .Some(out) } else { .None }
+}
+
+priv fn window_frame(win: Obj, n: Names) -> Option<Rect> needs { Ax, Cf } {
+    let .Some(p) = ax_pair(win, n.position, AX_POINT) else { return .None }
+    let .Some(s) = ax_pair(win, n.size, AX_SIZE) else { return .None }
+    .Some(Rect { x: p.a, y: p.b, w: s.a, h: s.b })
+}
+
+priv fn put(win: Obj, name: Obj, kind: u32, a: f64, b: f64) needs { Ax, Cf } {
+    let v = Ax.wrap(kind, Pair { a, b })
+    let _ = Ax.set(win, name, v)
+    Cf.release(v)
+}
+
+/// Move `win` from `was` to `goal` in as few messages as possible; each one waits for the app.
+/// macOS clips a size to what fits at the current place, so growing needs the size again after the move.
+priv fn set_window_frame(win: Obj, was: Rect, goal: Rect, n: Names) needs { Ax, Cf } {
+    let resize = was.w != goal.w || was.h != goal.h
+    let move_it = was.x != goal.x || was.y != goal.y
+    if resize { put(win, n.size, AX_SIZE, goal.w, goal.h) }
+    if move_it { put(win, n.position, AX_POINT, goal.x, goal.y) }
+    if resize && move_it { put(win, n.size, AX_SIZE, goal.w, goal.h) }
+}
+
+/// Chromium and Electron animate frame changes while this flag is on, which drops all but the last
+/// write. Turn it off around `f`, only for the apps that have it on.
+@inline
+priv fn without_animation(app: Obj, n: Names, f: () -> () from { f }) needs { Ax, Cf, Kit } {
+    let flag = ax_copy(app, n.enhanced)
+    let was_on = match flag {
+        .Some(v) => {
+            let on = Cf.truth(v) != 0
+            Cf.release(v)
+            on
+        }
+        .None => false
+    }
+    if was_on { let _ = Ax.set(app, n.enhanced, Kit.number(Kit.number_class(), false)) }
+    f()
+    if was_on { let _ = Ax.set(app, n.enhanced, Kit.number(Kit.number_class(), true)) }
+}
+
+priv fn frontmost() -> Option<Obj> needs { Kit } { Kit.frontmost(Kit.workspace(Kit.workspace_class())) }
+
+/// The window under a point (+1).
+priv fn window_at(system: Obj, x: f64, y: f64, n: Names) -> Option<Obj> needs { Ax, Cf } {
+    let hit: Option<Obj> = .None
+    if Ax.at(system, x.to_f32(), y.to_f32(), mut hit) != 0 { return .None }
+    let .Some(el) = hit else { return .None }
+    match ax_copy(el, n.window) {
+        .Some(win) => {
+            Cf.release(el)
+            .Some(win)
+        }
+        // The title bar of a plain window is the window itself.
+        .None => .Some(el)
+    }
+}

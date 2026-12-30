@@ -1,0 +1,84 @@
+/// Shortcut text (`ctrl+opt+left`) to macOS virtual key codes and back to menu symbols.
+namespace adjuster
+
+@derive(Copy, Eq, Show)
+pub struct Chord { pub key: u32, pub ctrl: bool = false, pub opt: bool = false, pub shift: bool = false, pub cmd: bool = false }
+
+priv struct Key {
+    name: str
+    /// ANSI virtual key code (`kVK_*`): a place on the keyboard, not a character.
+    code: u32
+    /// What `NSMenuItem.keyEquivalent` wants: the character, or AppKit's private-use code for it.
+    menu: str
+}
+
+priv const KEYS: [Key; 61] = [
+    Key { name: "left", code: 123, menu: "\u{f702}" }, Key { name: "right", code: 124, menu: "\u{f703}" },
+    Key { name: "down", code: 125, menu: "\u{f701}" }, Key { name: "up", code: 126, menu: "\u{f700}" },
+    Key { name: "return", code: 36, menu: "\r" }, Key { name: "delete", code: 51, menu: "\u{8}" },
+    Key { name: "space", code: 49, menu: " " }, Key { name: "tab", code: 48, menu: "\t" },
+    Key { name: "equal", code: 24, menu: "=" }, Key { name: "minus", code: 27, menu: "-" },
+    Key { name: "comma", code: 43, menu: "," }, Key { name: "period", code: 47, menu: "." },
+    Key { name: "slash", code: 44, menu: "/" }, Key { name: "a", code: 0, menu: "a" },
+    Key { name: "b", code: 11, menu: "b" }, Key { name: "c", code: 8, menu: "c" },
+    Key { name: "d", code: 2, menu: "d" }, Key { name: "e", code: 14, menu: "e" },
+    Key { name: "f", code: 3, menu: "f" }, Key { name: "g", code: 5, menu: "g" },
+    Key { name: "h", code: 4, menu: "h" }, Key { name: "i", code: 34, menu: "i" },
+    Key { name: "j", code: 38, menu: "j" }, Key { name: "k", code: 40, menu: "k" },
+    Key { name: "l", code: 37, menu: "l" }, Key { name: "m", code: 46, menu: "m" },
+    Key { name: "n", code: 45, menu: "n" }, Key { name: "o", code: 31, menu: "o" },
+    Key { name: "p", code: 35, menu: "p" }, Key { name: "q", code: 12, menu: "q" },
+    Key { name: "r", code: 15, menu: "r" }, Key { name: "s", code: 1, menu: "s" },
+    Key { name: "t", code: 17, menu: "t" }, Key { name: "u", code: 32, menu: "u" },
+    Key { name: "v", code: 9, menu: "v" }, Key { name: "w", code: 13, menu: "w" },
+    Key { name: "x", code: 7, menu: "x" }, Key { name: "y", code: 16, menu: "y" },
+    Key { name: "z", code: 6, menu: "z" }, Key { name: "0", code: 29, menu: "0" },
+    Key { name: "1", code: 18, menu: "1" }, Key { name: "2", code: 19, menu: "2" },
+    Key { name: "3", code: 20, menu: "3" }, Key { name: "4", code: 21, menu: "4" },
+    Key { name: "5", code: 23, menu: "5" }, Key { name: "6", code: 22, menu: "6" },
+    Key { name: "7", code: 26, menu: "7" }, Key { name: "8", code: 28, menu: "8" },
+    Key { name: "9", code: 25, menu: "9" }, Key { name: "f1", code: 122, menu: "\u{f704}" },
+    Key { name: "f2", code: 120, menu: "\u{f705}" }, Key { name: "f3", code: 99, menu: "\u{f706}" },
+    Key { name: "f4", code: 118, menu: "\u{f707}" }, Key { name: "f5", code: 96, menu: "\u{f708}" },
+    Key { name: "f6", code: 97, menu: "\u{f709}" }, Key { name: "f7", code: 98, menu: "\u{f70a}" },
+    Key { name: "f8", code: 100, menu: "\u{f70b}" }, Key { name: "f9", code: 101, menu: "\u{f70c}" },
+    Key { name: "f10", code: 109, menu: "\u{f70d}" }, Key { name: "f11", code: 103, menu: "\u{f70e}" },
+    Key { name: "f12", code: 111, menu: "\u{f70f}" },
+]
+
+/// `.None` for an unknown name, no key, two keys, or a bare key that would swallow typing.
+pub fn parse_chord(text: str) -> Option<Chord> {
+    let c = Chord { key: 0 }
+    let found = false
+    for part in text.split("+") {
+        let name = part.trim()
+        if name == "ctrl" { c.ctrl = true } else if name == "opt" { c.opt = true } else if name == "shift" { c.shift = true } else if name == "cmd" { c.cmd = true } else {
+            if found { return .None }
+            for k in KEYS {
+                if k.name == name {
+                    c.key = k.code
+                    found = true
+                }
+            }
+            if !found { return .None }
+        }
+    }
+    if found && (c.ctrl || c.opt || c.cmd) { .Some(c) } else { .None }
+}
+
+pub fn Chord.menu_key(c: Chord) -> str {
+    for k in KEYS {
+        if k.code == c.key { return k.menu.clone() }
+    }
+    ""
+}
+
+/// Carbon's modifier mask, for `RegisterEventHotKey`.
+pub fn Chord.carbon(c: Chord) -> u32 {
+    (if c.cmd { 0x100 } else { 0u32 }) | (if c.shift { 0x200 } else { 0u32 }) | (if c.opt { 0x800 } else { 0u32 }) | (if c.ctrl { 0x1000 } else { 0u32 })
+}
+
+/// `NSEventModifierFlags`, for a menu item.
+pub fn Chord.cocoa(c: Chord) -> u64 {
+    (if c.shift { 0x2_0000 } else { 0u64 }) | (if c.ctrl { 0x4_0000 } else { 0u64 }) | (if c.opt { 0x8_0000 } else { 0u64 }) | (if c.cmd { 0x10_0000 } else { 0u64 })
+}

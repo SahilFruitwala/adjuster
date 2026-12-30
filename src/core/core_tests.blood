@@ -1,0 +1,60 @@
+namespace adjuster
+
+test "every action id is unique and every default shortcut parses" {
+    for i in 0..ACTIONS.len() {
+        assert find_action(ACTIONS[i].id) == .Some(i)
+        assert ACTIONS[i].keys == "" || parse_chord(ACTIONS[i].keys) is .Some(_)
+    }
+    assert Config.default().problems.is_empty() && parse_config(DEFAULT_CONFIG).problems.is_empty()
+}
+
+test "chords" {
+    assert parse_chord("ctrl+opt+left") == .Some(Chord { key: 123, ctrl: true, opt: true })
+    assert parse_chord(" cmd + shift + f12 ") == .Some(Chord { key: 111, shift: true, cmd: true })
+    for bad in ["", "a", "shift+a", "ctrl+opt", "ctrl+a+b", "ctrl+nope", "ctrl++a"] { assert parse_chord(bad) is .None }
+    let c = parse_chord("ctrl+opt+shift+cmd+a") ?? Chord { key: 9 }
+    assert c.carbon() == 0x1b00 && c.cocoa() == 0x1e_0000 && c.menu_key() == "a"
+}
+
+test "settings are read, and bad lines are reported and skipped" {
+    let c = parse_config("gap = 12\nsnap=off\n# note\ngap = 900\nwat\nshortcut.maximize = none\nshortcut.nope = ctrl+a\nshortcut.first-fourth = ctrl+opt+1\nignore = com.a\nignore = com.a\n")
+    assert c.gap == 12.0 && !c.snap && c.cycle
+    assert c.problems.len() == 3 && c.problems[0] == "Line 4: gap = 900"
+    assert c.chords[find_action("maximize") ?? 0] is .None
+    assert c.chords[find_action("first-fourth") ?? 0] is .Some(_)
+    assert c.ignored.len() == 1 && c.ignores("com.a") && !c.ignores("com.b")
+}
+
+test "two actions on one shortcut are reported" {
+    assert parse_config("shortcut.center = ctrl+opt+left\n").problems[0] == "left-half and center share a shortcut"
+}
+
+test "a menu edit changes one line and keeps the rest" {
+    let t = "# mine\ngap = 0\n\nsnap = on\n"
+    assert with_setting(t, "gap", "8") == "# mine\ngap = 8\n\nsnap = on\n"
+    assert with_setting(t, "cycle", "off") == "# mine\ngap = 0\n\nsnap = on\ncycle = off\n"
+    let on = with_ignored(t, "com.a", true)
+    assert parse_config(on).ignores("com.a")
+    assert with_ignored(on, "com.a", false) == t
+}
+
+test "snap zones" {
+    let d = Rect { x: -1000.0, y: 0.0, w: 1000.0, h: 800.0 }
+    let at: Vec<(f64, f64, str)> = [(-1000.0, 400.0, "left-half"), (-1.0, 400.0, "right-half"), (-500.0, 0.0, "maximize"), (-998.0, 20.0, "top-left"), (-1.0, 790.0, "bottom-right"), (-900.0, 799.0, "first-third"), (-500.0, 799.0, "center-third"), (-100.0, 799.0, "last-third")]
+    for p in at { assert snap_action(p.0, p.1, d) == find_action(p.2) }
+    assert snap_action(-500.0, 400.0, d) is .None
+}
+
+test "repeats count up only while the window stays put, and Restore finds the user's own frame" {
+    let mine = Rect { x: 10.0, y: 10.0, w: 500.0, h: 500.0 }
+    let half = Rect { x: 0.0, y: 0.0, w: 720.0, h: 900.0 }
+    let p = Placed { original: mine, goal: half, actual: Rect { w: 714.0, ..half }, action: 3, step: 1 }
+    assert next_step(.Some(p), 3, half, true) == 2 && next_step(.Some(p), 3, p.actual, true) == 2
+    assert next_step(.Some(p), 3, half, false) == 0
+    assert next_step(.Some(p), 4, half, true) == 0
+    assert next_step(.Some(p), 3, mine, true) == 0
+    assert next_step(.None, 3, half, true) == 0
+    assert original_of(.Some(p), half) == mine
+    let moved = Rect { x: 300.0, ..mine }
+    assert original_of(.Some(p), moved) == moved
+}

@@ -1,0 +1,203 @@
+/// Pure window geometry. Every rect here uses the Accessibility coordinate space: the origin is the
+/// top-left corner of the primary display and `y` grows downward.
+namespace adjuster
+
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+/// A block of cells in a `cols` x `rows` grid: `w` x `h` cells starting at (`x`, `y`).
+@derive(Copy, Eq, Show)
+pub struct Cell { pub cols: u8, pub rows: u8, pub x: u8, pub y: u8, pub w: u8 = 1, pub h: u8 = 1 }
+
+/// How a repeated press of a grid action moves on.
+@derive(Copy, Eq, Show)
+pub enum Cycle {
+    /// Always the same place.
+    Fixed,
+    /// Keep the anchored side and step its width through 1/2, 2/3 and 1/3.
+    Width,
+    /// The same along the height.
+    Height,
+    /// Step to the next column, wrapping.
+    Forward,
+    /// Step to the previous column, wrapping.
+    Backward,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Edge { Left, Right, Top, Bottom }
+
+/// What an action does to the focused window.
+@derive(Copy, Eq, Show)
+pub enum Op {
+    Grid { cell: Cell, cycle: Cycle },
+    /// Fill this share of the display, in percent, centered.
+    Fill(u8),
+    FullHeight,
+    Center,
+    /// Grow (or shrink) by this many points on each axis.
+    Resize(i32),
+    Push(Edge),
+    NextDisplay,
+    PreviousDisplay,
+    Restore,
+}
+
+pub fn Rect.right(r: Rect) -> f64 { r.x + r.w }
+pub fn Rect.bottom(r: Rect) -> f64 { r.y + r.h }
+pub fn Rect.contains(r: Rect, x: f64, y: f64) -> bool { x >= r.x && x < r.right() && y >= r.y && y < r.bottom() }
+
+/// Equal to within `slack` points on every side; apps round the frames they are given.
+pub fn Rect.near(a: Rect, b: Rect, slack: f64) -> bool {
+    (a.x - b.x).abs() <= slack && (a.y - b.y).abs() <= slack && (a.w - b.w).abs() <= slack && (a.h - b.h).abs() <= slack
+}
+
+pub fn Rect.overlap(a: Rect, b: Rect) -> f64 {
+    let w = lesser(a.right(), b.right()) - greater(a.x, b.x)
+    let h = lesser(a.bottom(), b.bottom()) - greater(a.y, b.y)
+    if w <= 0.0 || h <= 0.0 { 0.0 } else { w * h }
+}
+
+priv fn lesser(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+priv fn greater(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+
+/// `lo` wins when the range is empty, so an oversized window keeps its title bar on screen.
+priv fn hold(v: f64, lo: f64, hi: f64) -> f64 { greater(lesser(v, hi), lo) }
+
+/// The cell a `step`th repeat of a grid action lands on (`step` 0 is the first press).
+pub fn Cell.stepped(c: Cell, cycle: Cycle, step: u64) -> Cell {
+    let turn: u8 = (step % 3).to_u8()
+    match cycle {
+        .Fixed => c
+        .Forward => Cell { x: (c.x + turn) % c.cols, ..c }
+        .Backward => Cell { x: (c.x + c.cols - turn % c.cols) % c.cols, ..c }
+        .Width => {
+            if turn == 0 { return c }
+            let w: u8 = 3 - turn
+            Cell { cols: 3, x: if c.x == 0 { 0 } else { 3 - w }, w, ..c }
+        }
+        .Height => {
+            if turn == 0 { return c }
+            let h: u8 = 3 - turn
+            Cell { rows: 3, y: if c.y == 0 { 0 } else { 3 - h }, h, ..c }
+        }
+    }
+}
+
+/// One axis of a cell: whole-point edges, so neighbors share an edge exactly, with a full `gap` at
+/// the display edge and half of one on each side of an inner edge.
+priv fn span(origin: f64, size: f64, parts: u8, at: u8, len: u8, gap: f64) -> (f64, f64) {
+    let n = parts.to_f64()
+    let last = at + len == parts
+    let lo = origin + (size * at.to_f64() / n).round() + if at == 0 { gap } else { gap / 2.0 }
+    let hi = origin + (size * (at + len).to_f64() / n).round() - if last { gap } else { gap / 2.0 }
+    (lo, greater(hi - lo, 1.0))
+}
+
+pub fn Cell.frame(c: Cell, area: Rect, gap: f64) -> Rect {
+    let (x, w) = span(area.x, area.w, c.cols, c.x, c.w, gap)
+    let (y, h) = span(area.y, area.h, c.rows, c.y, c.h, gap)
+    Rect { x, y, w, h }
+}
+
+/// Column layouts become row layouts on a portrait display, where thin columns are no use.
+priv fn Cell.oriented(c: Cell, area: Rect) -> Cell {
+    if area.h > area.w && c.rows == 1 && c.cols > 2 {
+        Cell { cols: 1, rows: c.cols, x: 0, y: c.x, w: 1, h: c.w }
+    } else { c }
+}
+
+/// `win` moved to the same relative place on another display, no larger than it.
+pub fn carry(win: Rect, from: Rect, to: Rect) -> Rect {
+    let w = lesser((win.w * to.w / from.w).round(), to.w)
+    let h = lesser((win.h * to.h / from.h).round(), to.h)
+    let x = to.x + ((win.x - from.x) * to.w / from.w).round()
+    let y = to.y + ((win.y - from.y) * to.h / from.h).round()
+    Rect { x: hold(x, to.x, to.right() - w), y: hold(y, to.y, to.bottom() - h), w, h }
+}
+
+/// One axis of a resize. A side already at the display edge stays there.
+priv fn grow(at: f64, size: f64, lo: f64, span: f64, by: f64, gap: f64) -> (f64, f64) {
+    let next = hold(size + by, (span / 4.0).round(), span - 2.0 * gap)
+    let first = at - lo <= gap + 1.0
+    let last = lo + span - (at + size) <= gap + 1.0
+    let moved = if first && !last { at } else if last && !first { at + size - next } else { at + ((size - next) / 2.0).round() }
+    (hold(moved, lo + gap, lo + span - gap - next), next)
+}
+
+/// Where `op` puts window `win` on a display with usable `area`. `step` counts repeats of the same
+/// action. `.None` for the actions that need more than one display or a remembered frame.
+pub fn Op.target(op: Op, win: Rect, area: Rect, gap: f64, step: u64) -> Option<Rect> {
+    match op {
+        .Grid { cell, cycle } => .Some(cell.stepped(cycle, step).oriented(area).frame(area, gap))
+        .Fill(percent) => {
+            let share = percent.to_f64() / 100.0
+            let pad = if percent == 100 { gap } else { 0.0 }
+            let w = (area.w * share).round() - 2.0 * pad
+            let h = (area.h * share).round() - 2.0 * pad
+            .Some(Rect { x: area.x + ((area.w - w) / 2.0).round(), y: area.y + ((area.h - h) / 2.0).round(), w, h })
+        }
+        .FullHeight => .Some(Rect { y: area.y + gap, h: area.h - 2.0 * gap, ..win })
+        .Center => {
+            let w = lesser(win.w, area.w)
+            let h = lesser(win.h, area.h)
+            .Some(Rect { x: area.x + ((area.w - w) / 2.0).round(), y: area.y + ((area.h - h) / 2.0).round(), w, h })
+        }
+        .Resize(by) => {
+            let (x, w) = grow(win.x, win.w, area.x, area.w, by.to_f64(), gap)
+            let (y, h) = grow(win.y, win.h, area.y, area.h, by.to_f64(), gap)
+            .Some(Rect { x, y, w, h })
+        }
+        .Push(edge) => .Some(match edge {
+            .Left => Rect { x: area.x + gap, ..win }
+            .Right => Rect { x: greater(area.right() - gap - win.w, area.x), ..win }
+            .Top => Rect { y: area.y + gap, ..win }
+            .Bottom => Rect { y: greater(area.bottom() - gap - win.h, area.y), ..win }
+        })
+        .NextDisplay | .PreviousDisplay | .Restore => .None
+    }
+}
+
+/// The display `win` overlaps most, or the nearest one when it is off every display.
+pub fn display_of(win: Rect, displays: [Rect]) -> u64 {
+    let best: u64 = 0
+    let most: f64 = 0.0
+    let nearest = std.f64.MAX
+    for i in 0..displays.len() {
+        let d = displays[i]
+        let shared = win.overlap(d)
+        if shared > most {
+            most = shared
+            best = i
+        } else if most == 0.0 {
+            let dx = win.x + win.w / 2.0 - (d.x + d.w / 2.0)
+            let dy = win.y + win.h / 2.0 - (d.y + d.h / 2.0)
+            let far = dx * dx + dy * dy
+            if far < nearest {
+                nearest = far
+                best = i
+            }
+        }
+    }
+    best
+}
+
+/// The display after (or before) `here`, left to right and then top to bottom, wrapping.
+pub fn neighbor(displays: [Rect], here: u64, forward: bool) -> u64 {
+    let n = displays.len()
+    let rank: u64 = 0
+    for i in 0..n {
+        if displays[i].before(displays[here]) { rank += 1 }
+    }
+    let want = (rank + if forward { 1 } else { n - 1 }) % n
+    for i in 0..n {
+        let r: u64 = 0
+        for j in 0..n {
+            if displays[j].before(displays[i]) { r += 1 }
+        }
+        if r == want { return i }
+    }
+    here
+}
+
+priv fn Rect.before(a: Rect, b: Rect) -> bool { a.x < b.x || (a.x == b.x && a.y < b.y) }
